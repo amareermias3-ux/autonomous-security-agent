@@ -11,22 +11,17 @@ def generate_and_run_custom_test(target_ip, service_name, port, config_path="con
     historical_context = rag_memory.query_relevant_threats(f"{service_name} port {port} exploit", n_results=2)
     context_str = "\n".join(historical_context) if historical_context else "No previous context found."
     
-    # ለ AI የሚሰጥ ትእዛዝ (Prompt)
+    # ለ AI የሚሰጥ ትእዛዝ (Prompt) - WAF Evasion
     prompt = f"""
     You are an elite offensive security AI. Write a very short Python script to test if a {service_name} service on {target_ip}:{port} is vulnerable.
     
-    Here is some recent historical threat intelligence that might be relevant:
-    {context_str}
-    
-    Use ONLY the standard Python 'socket' or 'requests' library.
-    
     CRITICAL RULES:
     1. The script must NOT perform destructive actions.
-    2. It should check for common misconfigurations (e.g., default credentials, open directories, or bad headers).
-    3. Print "VULNERABLE: <reason>" if it finds a flaw. Otherwise, print "SECURE".
-    4. Return ONLY raw Python code. DO NOT wrap it in markdown ```python ... ```.
-    """
-    
+    2. It should check for common misconfigurations.
+    3. **WAF Evasion:** You must obfuscate the payload. Use Base64 encoding, Hex encoding, or character code manipulation (e.g., chr(65)) for any suspicious strings (like 'SELECT', 'admin', '../') so it bypasses a WAF.
+    4. Print "VULNERABLE: <reason>" if it finds a flaw. Otherwise, print "SECURE".
+    5. Return ONLY raw Python code. DO NOT wrap it in markdown ```python ... ```.
+    """    
     script_code = llm.query(prompt, config_path).strip()
     
     # ማርክዳውን (Markdown) ምልክቶች ካሉ አጽዳ
