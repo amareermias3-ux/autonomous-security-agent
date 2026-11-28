@@ -17,34 +17,43 @@ st.set_page_config(
     layout="wide",
 )
 
-# ─── Authentication Logic (Bcrypt) ───
-# Fallback hash for 'admin123'
-DEFAULT_HASH = "$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW"
-
-try:
-    with open("config/settings.yaml") as f:
-        config = yaml.safe_load(f)
-    DASHBOARD_PASS_HASH = config.get("dashboard", {}).get("password_hash", DEFAULT_HASH)
-except Exception:
-    DASHBOARD_PASS_HASH = DEFAULT_HASH
+# ─── Authentication Logic (SaaS Mode) ───
+from modules import user_manager
 
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
 if not st.session_state.authenticated:
-    st.title("🔒 Secure Login")
-    st.markdown("Please enter the dashboard password to access the security agent.")
-    password = st.text_input("Password", type="password")
-    if st.button("Login", type="primary", key="login_btn"):
-        try:
-            if bcrypt.checkpw(password.encode('utf-8'), DASHBOARD_PASS_HASH.encode('utf-8')):
+    st.title("🛡️ Autonomous Security Agent")
+    st.markdown("Enterprise-grade AI Penetration Testing")
+    
+    auth_tab1, auth_tab2 = st.tabs(["🔒 Login", "📝 Register"])
+    
+    with auth_tab1:
+        login_user = st.text_input("Username", key="login_user")
+        login_pass = st.text_input("Password", type="password", key="login_pass")
+        if st.button("Login", type="primary", key="login_btn"):
+            if user_manager.authenticate_user(login_user, login_pass):
                 st.session_state.authenticated = True
+                st.session_state.username = login_user
                 st.rerun()
             else:
-                st.error("❌ Invalid Password")
-        except ValueError:
-            st.error("❌ System Error: Invalid hash format in config/settings.yaml")
-    st.stop()  # Stops the rest of the app from loading if not logged in
+                st.error("❌ Invalid Username or Password")
+                
+    with auth_tab2:
+        reg_user = st.text_input("New Username", key="reg_user")
+        reg_pass = st.text_input("New Password", type="password", key="reg_pass")
+        if st.button("Register", key="reg_btn"):
+            if len(reg_pass) < 6:
+                st.warning("Password must be at least 6 characters.")
+            else:
+                success, msg = user_manager.register_user(reg_user, reg_pass)
+                if success:
+                    st.success(msg + " Please login.")
+                else:
+                    st.error(msg)
+                    
+    st.stop()  # Stop executing further if not authenticated
 
 # ─── Main App (If Authenticated) ───
 st.title("🛡️ Autonomous Security Agent")
@@ -52,6 +61,11 @@ st.caption("Multi-host pentest dashboard · For authorized testing only")
 
 # ─── Sidebar ───
 st.sidebar.header("🔧 Scan Control")
+
+# Get user info
+u_info = user_manager.get_user_info(st.session_state.get("username", "Unknown"))
+if u_info:
+    st.sidebar.info(f"👤 **User:** {st.session_state['username']}\n\n⭐ **Tier:** {u_info['tier']}\n\n📊 **Scans Used:** {u_info['scans_used']}")
 
 if st.sidebar.button("Logout", key="logout_btn"):
     st.session_state.authenticated = False
@@ -77,6 +91,13 @@ if submitted:
         st.rerun()
 
 # ─── Run Scan ───
+# Check Scan Limits
+if "scan_target" in st.session_state and st.session_state.get("scan_result") is None:
+    u_info = user_manager.get_user_info(st.session_state["username"])
+    if u_info and u_info["tier"] == "Free" and u_info["scans_used"] >= 5:
+        st.error("🚫 **Scan Limit Reached!** You have used your 5 free scans. Please upgrade to Pro.")
+        st.stop()
+
 if "scan_target" in st.session_state and "scan_result" not in st.session_state:
     from core.agent import AutonomousAgent
     with st.spinner("Scanning " + st.session_state["scan_target"] + "... Please wait."):
@@ -94,6 +115,7 @@ if "scan_target" in st.session_state and "scan_result" not in st.session_state:
             
             report_path = agent.report(results, st.session_state["scan_target"])
             st.session_state["scan_report"] = report_path
+            user_manager.increment_scan_count(st.session_state["username"])
         except Exception as e:
             st.error("Scan failed: " + str(e))
 
