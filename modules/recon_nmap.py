@@ -50,8 +50,12 @@ def run_scan(target):
                     script_output = nm[host][proto][port].get('script', {})
                     if script_output:
                         for script_name, output in script_output.items():
-                            # የውጤቱን መጠን እንገድብ (ለ JSON እና AI እንዳይከብድ)
-                            clean_output = str(output)[:500]
+                            output_str = str(output)
+                            # ውሸት ስጋቶችን (False Positives) አጣራ
+                            if "Couldn't find" in output_str or "Script execution failed" in output_str or "ERROR:" in output_str:
+                                continue # ዝለል
+                            
+                            clean_output = output_str[:500]
                             result["vulnerabilities"].append({
                                 "host": host,
                                 "port": port,

@@ -5,7 +5,7 @@ import os
 import concurrent.futures
 from datetime import datetime
 from modules import (recon_nmap, exploit_msf, web_burp, pqc_checker, 
-                     honeypot_gen, threat_intel, domain_recon)
+                     honeypot_gen, threat_intel, domain_recon, active_exploit)
 from core import llm, reporter
 
 
@@ -94,11 +94,11 @@ class AutonomousAgent:
             "security assessment:\n\n" + summary
         )
         return llm.query(prompt, self.config_path)
+
     def _scan_single_target(self, target_ip):
         """Runs the scan logic for a single IP/Domain (Used for multi-threading)"""
         self.log.info(f"Starting parallel scan for: {target_ip}")
         
-        # Authorization check
         if not self._is_authorized(target_ip):
             return {"target": target_ip, "error": "Not authorized"}
 
@@ -108,13 +108,35 @@ class AutonomousAgent:
         # 1. Nmap
         res["nmap"] = recon_nmap.run_scan(target_ip)
         
-        # 2. MSF & AI
+        # 2. MSF & AI & Active Checks
         if res["nmap"].get("open_ports"):
             res["msf"] = exploit_msf.check_exploits(target_ip, res["nmap"]["open_ports"])
             
+            # --- NEW: AI Custom Script Generation ---
+            import modules.ai_hacker as ai_hacker
+            custom_ai_tests = []
+            # የመጀመሪያዎቹን 2 ፖርቶች ብቻ እንፈትሽ (ለፍጥነት)
+            for p in res["nmap"].get("open_ports", [])[:2]:
+                test_res = ai_hacker.generate_and_run_custom_test(target_ip, p['service'], p['port'], self.config_path)
+                custom_ai_tests.append(test_res)
+            res["ai_custom_tests"] = custom_ai_tests
+            # ----------------------------------------
+
+            # Active Check on Top 3 Exploits
+            active_checks = []
+            for cand in res["msf"].get("candidates", [])[:3]:
+                exp_name = cand["exploit"]
+                port = cand["ports"][0]
+                print(f"[*] Actively checking {exp_name} on port {port}...")
+                check_res = active_exploit.run_active_check(target_ip, exp_name, port, self.config_path)
+                active_checks.append(check_res)
+            res["active_checks"] = active_checks
+
+            # Threat Intel & AI Analysis (Keep this part as it is)
             threats = threat_intel.fetch_latest_cves(limit=3)
             res["threat_intel"] = threats
-            
+            # ... (ቀሪው የ AI ትንተና ኮድ እንዳለ ይቀጥል) ...            
+            # AI Analysis & Remediation
             context = f"=== SCAN RESULTS for {target_ip} ===\n"
             for port in res["nmap"].get("open_ports", []):
                 context += f"Port: {port['port']} | Service: {port['service']}\n"
@@ -127,18 +149,22 @@ class AutonomousAgent:
 
             combined_prompt = f"You are an AI. Provide a 2-sentence Threat Analysis and a 3-step Remediation Plan for this scan. Keep under 100 words.\n\n{context}"
             ai_response = llm.query(combined_prompt, self.config_path)
+            
+            # --- የተስተካከለው የ AI መልስ ማስቀመጫ ---
             res["ai_threat_analysis"] = ai_response
-            res["remediation_plan"] = "See AI Analysis."
+            res["remediation_plan"] = ai_response
+            # --------------------------------------
         else:
             res["msf"] = {"candidates": [], "count": 0}
             res["ai_threat_analysis"] = "No open ports found."
-            res["remediation_plan"] = "N/A"
+            res["remediation_plan"] = "No remediation needed. System appears secure."
 
         # 3. PQC
         if self.config["pqc"]["enabled"] and res["nmap"].get("tls_services"):
             res["pqc"] = [{"host": target_ip, "result": pqc_checker.check_tls(target_ip)}]
             
         return {"target": target_ip, "data": res}
+
     def execute(self, target_input, user_intent="full_scan"):
         self.log.info("Starting scan sequence: target=" + target_input)
 
@@ -146,23 +172,22 @@ class AutonomousAgent:
         targets_to_scan = []
         
         # If it's a domain, resolve it
-        if not self._is_ip(target_input) and "/" not in target_input:
+        if not self._is_ip(target_input) and "/" not in target_input and "," not in target_input:
             print(f"[*] Resolving domain: {target_input}")
             resolved = domain_recon.resolve_domain(target_input)
             if not resolved:
                 return {"error": f"Could not resolve {target_input}"}
             targets_to_scan = [resolved]
         elif "/" in target_input:
-            # It's a CIDR, Nmap can handle it directly, but let's just pass it to Nmap for speed
             print(f"[*] CIDR range detected: {target_input}. Nmap will handle the expansion.")
             targets_to_scan = [target_input]
         else:
-            # It's a single or comma-separated IP list
+            # Single IP or comma-separated IPs
             targets_to_scan = [ip.strip() for ip in target_input.split(",") if ip.strip()]
 
         all_results = {}
         
-        # If it's a single target, run normally to keep backward compatibility
+        # If it's a single target, run normally
         if len(targets_to_scan) == 1:
             single_res = self._scan_single_target(targets_to_scan[0])
             if "error" in single_res:
@@ -184,6 +209,7 @@ class AutonomousAgent:
                     all_results[target_ip] = {"error": str(exc)}
                     
         return all_results
+
     def report(self, results, target):
         # 1. Generate JSON & HTML
         path_json = reporter.generate(results, target)

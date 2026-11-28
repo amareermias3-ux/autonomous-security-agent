@@ -1,7 +1,7 @@
 import requests
 import json
 import os
-
+from modules import rag_memory
 CACHE_FILE = "logs/threat_cache.json"
 
 def fetch_latest_cves(limit=10):
@@ -12,7 +12,6 @@ def fetch_latest_cves(limit=10):
             data = response.json()
             cves = []
             for item in data[:limit]:
-            for item in data[:limit]:
                 # CVSS Score logic
                 cvss = "N/A"
                 if isinstance(item, dict):
@@ -21,16 +20,23 @@ def fetch_latest_cves(limit=10):
                     elif item.get("cvss"):
                         cvss = item["cvss"]
 
-                    # Summary logic
-                    summary = item.get("summary") or item.get("title") or item.get("description") or "No description provided."
+                    summary = item.get("summary") or item.get("title") or item.get("description") or f"New {item.get('id', 'CVE')} detected."
+                    cve_id = item.get("id", "Unknown")
+                    
+                    # --- NEW: Store in AI Memory ---
+                    if cve_id != "Unknown":
+                        rag_memory.store_threat(cve_id, summary)
+                    # --------------------------------
                 else:
-                    summary = str(item) # Fallback if item is not a dict
+                    summary = str(item)
+                    cve_id = "Unknown"
 
                 cves.append({
-                    "id": item.get("id", "Unknown") if isinstance(item, dict) else "Unknown",
+                    "id": cve_id,
                     "summary": summary,
                     "cvss": cvss
-                })            
+                })
+            
             os.makedirs(os.path.dirname(CACHE_FILE), exist_ok=True)
             with open(CACHE_FILE, "w") as f:
                 json.dump(cves, f, indent=2)

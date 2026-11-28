@@ -12,10 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# የስራ አቃፊ ፍጠር
 WORKDIR /app
 
-# የPython ፓኬጆችን ጫን (venv ሳንጠቀም በቀጥታ)
+# የPython ፓኬጆችን ጫን
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt --break-system-packages
 
@@ -27,9 +26,7 @@ RUN chmod +x start.sh
 
 # Streamlit ፖርት ክፈት
 EXPOSE 8501
-
 # Metasploit RPC ፖርት ክፈት
 EXPOSE 55553
 
-# ስታርት ስክሪፕቱን አስኪድ
 CMD ["./start.sh"]
