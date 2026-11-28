@@ -24,4 +24,4 @@ monitor:
     bot_token: "9258091277:AAES_5GqsgGvOvdSDFQsZ82W2JP6uKu2IAc"
     chat_id: "8878200031"
 dashboard:
-  password: "admin123"  # ይህንን ወደ ፈለክበት ቀይረው
+  password_hash: "$2b$12$h0LZ8Eu6S8DlPLunBeBaBeL/L/iBZY9WQqVpIjgdDVRJxPNKTEhvm"  # <--- የኮፒ ያደረግከውን እዚህ ለጥፈው

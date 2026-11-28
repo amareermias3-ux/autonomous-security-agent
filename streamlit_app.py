@@ -8,6 +8,7 @@ import time
 import threading
 import altair as alt
 import pandas as pd
+import bcrypt
 
 # ─── Page Config ───
 st.set_page_config(
@@ -16,13 +17,16 @@ st.set_page_config(
     layout="wide",
 )
 
-# ─── Authentication Logic ───
+# ─── Authentication Logic (Bcrypt) ───
+# Fallback hash for 'admin123'
+DEFAULT_HASH = "$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW"
+
 try:
     with open("config/settings.yaml") as f:
         config = yaml.safe_load(f)
-    DASHBOARD_PASS = config.get("dashboard", {}).get("password", "admin123")
+    DASHBOARD_PASS_HASH = config.get("dashboard", {}).get("password_hash", DEFAULT_HASH)
 except Exception:
-    DASHBOARD_PASS = "admin123"
+    DASHBOARD_PASS_HASH = DEFAULT_HASH
 
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
@@ -32,12 +36,15 @@ if not st.session_state.authenticated:
     st.markdown("Please enter the dashboard password to access the security agent.")
     password = st.text_input("Password", type="password")
     if st.button("Login", type="primary", key="login_btn"):
-        if password == DASHBOARD_PASS:
-            st.session_state.authenticated = True
-            st.rerun()
-        else:
-            st.error("❌ Invalid Password")
-    st.stop()  # Stops the rest of the app from loading
+        try:
+            if bcrypt.checkpw(password.encode('utf-8'), DASHBOARD_PASS_HASH.encode('utf-8')):
+                st.session_state.authenticated = True
+                st.rerun()
+            else:
+                st.error("❌ Invalid Password")
+        except ValueError:
+            st.error("❌ System Error: Invalid hash format in config/settings.yaml")
+    st.stop()  # Stops the rest of the app from loading if not logged in
 
 # ─── Main App (If Authenticated) ───
 st.title("🛡️ Autonomous Security Agent")
@@ -130,10 +137,10 @@ if "scan_result" in st.session_state:
     if "scan_explain" in st.session_state:
         st.info("🤖 **LLM Assessment**\n\n" + st.session_state["scan_explain"])
 
-    # ─── Tabs ───
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
-        "🔍 Ports", "💣 Exploits", "🚨 NSE Vulns", "🧠 AI Threat Intel", 
-        "🛠️ Remediation", "🔐 TLS/PQC", "📄 Raw JSON", "🕵️ Live Monitor"
+    # ─── Tabs (Fixed Order) ───
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9 = st.tabs([
+        "🔍 Ports", "💣 Exploits", "🚨 NSE Vulns", "🤖 AI Custom Tests", 
+        "🧠 AI Threat Intel", "🛠️ Remediation", "🔐 TLS/PQC", "🕵️ Live Monitor", "📄 Raw JSON"
     ])
 
     with tab1:
@@ -169,6 +176,27 @@ if "scan_result" in st.session_state:
                     "Score": c.get("score", 0),
                 })
             st.dataframe(display, width="stretch")
+            
+            # Active Check Results
+            st.divider()
+            st.subheader("💥 Active Exploit Verification (Top 3)")
+            active_checks = results.get("active_checks", [])
+            if active_checks:
+                for chk in active_checks:
+                    status = chk.get("status", "UNKNOWN")
+                    exp = chk.get("exploit", "Unknown")
+                    port = chk.get("port", "?")
+                    
+                    if status == "VULNERABLE":
+                        st.error(f"🚨 **VULNERABLE!** The target is exploitable via `{exp}` on port {port}.")
+                    elif status == "SAFE":
+                        st.success(f"✅ **SAFE.** The exploit `{exp}` on port {port} was checked and the target is NOT vulnerable.")
+                    elif status == "NOT_SUPPORTED":
+                        st.info(f"ℹ️ **Check not supported** for `{exp}` on port {port}. Manual verification needed.")
+                    else:
+                        st.warning(f"⚠️ **{status}** for `{exp}` on port {port}.")
+            else:
+                st.info("No active checks were performed.")
         else:
             st.info("No exploit candidates")
 
@@ -183,6 +211,36 @@ if "scan_result" in st.session_state:
             st.success("No vulnerabilities detected by NSE scripts (or NSE is disabled).")
 
     with tab4:
+        st.subheader("🤖 AI-Generated Custom Exploits")
+        st.markdown("The AI analyzed your open ports and wrote custom Python scripts to test them.")
+        
+        ai_tests = results.get("ai_custom_tests", [])
+        if ai_tests:
+            for test in ai_tests:
+                port = test.get("port", "?")
+                service = test.get("service", "?")
+                output = test.get("output", "")
+                script_path = test.get("script_path", "")
+                
+                is_vulnerable = "VULNERABLE" in output.upper()
+                
+                with st.expander(f"Port {port} ({service}) - {'🚨 VULNERABLE' if is_vulnerable else '✅ SECURE'}", expanded=is_vulnerable):
+                    if is_vulnerable:
+                        st.error(output)
+                    else:
+                        st.success(output)
+                        
+                    st.caption(f"AI Script saved at: `{script_path}`")
+                    try:
+                        with open(script_path, "r") as f:
+                            code = f.read()
+                        st.code(code, language="python")
+                    except:
+                        pass
+        else:
+            st.info("No AI custom tests were performed.")
+
+    with tab5:
         st.subheader("🧠 AI Threat Analysis")
         ai_text = results.get("ai_threat_analysis", "No AI analysis available.")
         st.info(ai_text)
@@ -196,12 +254,12 @@ if "scan_result" in st.session_state:
         else:
             st.warning("No threat intel data found.")
 
-    with tab5:
+    with tab6:
         st.subheader("🛠️ Automated Remediation Plan")
         rem = results.get("remediation_plan", "No remediation plan generated.")
         st.markdown(rem)
 
-    with tab6:
+    with tab7:
         pqc = results.get("pqc", [])
         if isinstance(pqc, list) and pqc:
             for item in pqc:
@@ -226,9 +284,6 @@ if "scan_result" in st.session_state:
         else:
             st.info("No TLS data found.")
 
-    with tab7:
-        st.json(results)
-
     with tab8:
         st.subheader("🕵️ Continuous Monitoring (Live)")
         st.markdown("Run the background monitor directly from the dashboard.")
@@ -247,12 +302,10 @@ if "scan_result" in st.session_state:
                     def mon_loop(target_ip, stop_event):
                         from modules import recon_nmap, monitor, alerts
                         while not stop_event.is_set():
-                            # Run scan silently in background
                             nmap_results = recon_nmap.run_scan(target_ip)
                             old_state = monitor.get_previous_state(target_ip)
                             alert_msg = monitor.compare_states(old_state, nmap_results, target_ip)
                             
-                            # Write to log file
                             with open("logs/live_monitor.log", "a") as f:
                                 if alert_msg:
                                     alerts.send_telegram_alert(alert_msg)
@@ -265,7 +318,7 @@ if "scan_result" in st.session_state:
                                     else:
                                         f.write(f"[{datetime.now().strftime('%H:%M:%S')}] Scan OK. No changes.\n")
                             
-                            stop_event.wait(120) # Wait 2 minutes or until stopped
+                            stop_event.wait(120)
                             
                     st.session_state.mon_thread = threading.Thread(target=mon_loop, args=(mon_target, stop_event), daemon=True)
                     st.session_state.mon_thread.start()
@@ -291,6 +344,9 @@ if "scan_result" in st.session_state:
                 st.rerun()
         else:
             st.info("No logs yet. Start the monitor to see live events.")
+
+    with tab9:
+        st.json(results)
 
     # Buttons below tabs
     if "scan_report" in st.session_state:
