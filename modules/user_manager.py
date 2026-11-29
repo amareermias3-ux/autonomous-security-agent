@@ -63,3 +63,12 @@ def increment_scan_count(username):
     c.execute("UPDATE users SET scans_used = scans_used + 1 WHERE username=?", (username,))
     conn.commit()
     conn.close()
+def upgrade_user_to_pro(username):
+    """Simulates upgrading a user to Pro tier (Stripe would call this via webhook)."""
+    init_db()
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("UPDATE users SET tier='Pro', scans_used=0 WHERE username=?", (username,))
+    conn.commit()
+    conn.close()
+    return True

@@ -66,11 +66,17 @@ st.sidebar.header("🔧 Scan Control")
 u_info = user_manager.get_user_info(st.session_state.get("username", "Unknown"))
 if u_info:
     st.sidebar.info(f"👤 **User:** {st.session_state['username']}\n\n⭐ **Tier:** {u_info['tier']}\n\n📊 **Scans Used:** {u_info['scans_used']}")
-
-if st.sidebar.button("Logout", key="logout_btn"):
-    st.session_state.authenticated = False
-    st.rerun()
-
+    
+    # --- NEW: Upgrade Button ---
+    if u_info["tier"] == "Free":
+        if st.sidebar.button("💳 Upgrade to Pro ($29/mo)", type="primary", key="upgrade_btn"):
+            # እዚህ ጋር ነው Stripe Checkout የሚገባው። ለአሁኑ በራሱ ያሳድገው።
+            user_manager.upgrade_user_to_pro(st.session_state["username"])
+            st.sidebar.success("🎉 Upgraded to Pro! You now have unlimited scans.")
+            st.rerun()
+    else:
+        st.sidebar.success("🌟 You are a Pro user.")
+# ----------------------------
 with st.sidebar.form("scan_form"):
     target = st.text_input("Target (IP, Domain, or CIDR)", "192.168.8.1")
     intent = st.selectbox("Intent", ["full_scan", "deploy_honeypot"])
@@ -95,7 +101,7 @@ if submitted:
 if "scan_target" in st.session_state and st.session_state.get("scan_result") is None:
     u_info = user_manager.get_user_info(st.session_state["username"])
     if u_info and u_info["tier"] == "Free" and u_info["scans_used"] >= 5:
-        st.error("🚫 **Scan Limit Reached!** You have used your 5 free scans. Please upgrade to Pro.")
+        st.error("🚫 **Scan Limit Reached!** You have used your 5 free scans. Please upgrade to Pro on the sidebar.")
         st.stop()
 
 if "scan_target" in st.session_state and "scan_result" not in st.session_state:
@@ -280,6 +286,55 @@ if "scan_result" in st.session_state:
         st.subheader("🛠️ Automated Remediation Plan")
         rem = results.get("remediation_plan", "No remediation plan generated.")
         st.markdown(rem)
+        
+        st.divider()
+        st.subheader("🩺 Self-Healing Execution (Safe Mode)")
+        st.markdown("The AI will generate a fix. **You must review and confirm** before execution.")
+        
+        col1, col2 = st.columns(2)
+        with col1:
+            ssh_user = st.text_input("SSH Username", value="kali" if "localhost" in st.session_state['scan_target'] else "root")
+        with col2:
+            ssh_pass = st.text_input("SSH Password", type="password")
+            
+        if st.button("🤖 Generate Fix Command", type="secondary"):
+            with st.spinner("AI is analyzing and generating a fix..."):
+                from modules import auto_fix
+                vuln_info = results.get("ai_threat_analysis", "General system hardening")
+                # ትዕዛዙን ብቻ እናመንጭ
+                cmd = auto_fix.generate_fix_command(st.session_state["scan_target"], vuln_info)
+                st.session_state["generated_fix"] = cmd
+        
+        # ትዕዛዙ ከተመነጨ በኋላ ማሳየት እና ማረጋገጥ
+        if "generated_fix" in st.session_state:
+            st.warning("⚠️ **Review the command below before applying:**")
+            st.code(st.session_state["generated_fix"], language="bash")
+            
+            # የደህንነት ፍተሻ
+            from modules import auto_fix
+            is_safe, reason = auto_fix.is_command_safe(st.session_state["generated_fix"])
+            
+            if not is_safe:
+                st.error(f"🚨 **BLOCKED:** {reason}. The AI generated a destructive command.")
+            else:
+                if st.button("⚡ Confirm & Execute Fix", type="primary"):
+                    if not ssh_pass:
+                        st.error("Please enter SSH password.")
+                    else:
+                        with st.spinner("Applying fix via SSH..."):
+                            success, output, error = auto_fix.execute_ssh_command(
+                                st.session_state["scan_target"], 
+                                ssh_user, 
+                                ssh_pass, 
+                                st.session_state["generated_fix"]
+                            )
+                            
+                            if success:
+                                st.success("✅ Fix Applied Successfully!")
+                                st.code(output, language="bash")
+                            else:
+                                st.error("❌ Failed to apply fix.")
+                                st.code(error, language="bash")
 
     with tab7:
         pqc = results.get("pqc", [])
