@@ -214,9 +214,9 @@ if "scan_result" in st.session_state:
         st.info("🤖 **LLM Assessment**\n\n" + st.session_state["scan_explain"])
 
     # ─── Tabs ───
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
         "🔍 Ports", "💣 Exploits", "🚨 NSE Vulns", "🤖 AI Custom Tests", 
-        "🧠 AI Threat Intel", "🛠️ Remediation", "🔐 TLS/PQC", "🕵️ Live Monitor", "📄 Raw JSON"
+        "🧠 AI Threat Intel", "🛠️ Remediation", "🔐 TLS/PQC", "🕵️ Live Monitor", "📄 Raw JSON", "💬 AI Chat"
     ])
 
     with tab1:
@@ -458,6 +458,45 @@ if "scan_result" in st.session_state:
 
     with tab9:
         st.json(results)
+
+    with tab10:
+        st.subheader("💬 Security AI Chatbot (Pro Feature)")
+        
+        # ተጠቃሚው Pro ካልሆነ እንዳይጠቀም
+        if u_info["tier"] != "Pro":
+            st.warning("🔒 This is a premium feature. Please upgrade to Pro to chat with the AI.")
+        else:
+            st.markdown("Ask the AI anything about your scan results or general cybersecurity.")
+            
+            # የቻት ታሪክ ማስታወሻ (Session State)
+            if "messages" not in st.session_state:
+                st.session_state.messages = []
+
+            # የቀድሞ መልእክቶችን አሳይ
+            for message in st.session_state.messages:
+                with st.chat_message(message["role"]):
+                    st.markdown(message["content"])
+
+            # አዲስ መልእክት ሲጻፍ
+            if prompt := st.chat_input("E.g., How do I fix the SSH vulnerability?"):
+                # የተጠቃሚውን መልእክት አሳይና አስቀምጥ
+                st.session_state.messages.append({"role": "user", "content": prompt})
+                with st.chat_message("user"):
+                    st.markdown(prompt)
+
+                # የ AI መልስ
+                with st.chat_message("assistant"):
+                    with st.spinner("AI is thinking..."):
+                        from core import llm
+                        # የስካኑን ውጤት እንደ ኮንቴክስት አካትተን እንላክ
+                        scan_context = str(results.get("ai_threat_analysis", ""))
+                        full_prompt = f"Context: {scan_context}\n\nUser Question: {prompt}\n\nAI Answer:"
+                        
+                        response = llm.query(full_prompt)
+                        st.markdown(response)
+                
+                # የ AI መልስን አስቀምጥ
+                st.session_state.messages.append({"role": "assistant", "content": response})
 
     # Footer Buttons
     if "scan_report" in st.session_state:
