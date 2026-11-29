@@ -9,6 +9,7 @@ import threading
 import altair as alt
 import pandas as pd
 import bcrypt
+import sqlite3
 
 # ─── Page Config ───
 st.set_page_config(
@@ -17,15 +18,16 @@ st.set_page_config(
     layout="wide",
 )
 
-# ─── Authentication Logic (SaaS Mode) ───
+# ─── Database & User Manager ───
 from modules import user_manager
 
+# ─── Authentication Logic (SaaS Mode) ───
 if "authenticated" not in st.session_state:
     st.session_state.authenticated = False
 
 if not st.session_state.authenticated:
     st.title("🛡️ Autonomous Security Agent")
-    st.markdown("Enterprise-grade AI Penetration Testing")
+    st.markdown("Enterprise-grade AI Penetration Testing Platform")
     
     auth_tab1, auth_tab2 = st.tabs(["🔒 Login", "📝 Register"])
     
@@ -42,7 +44,7 @@ if not st.session_state.authenticated:
                 
     with auth_tab2:
         reg_user = st.text_input("New Username", key="reg_user")
-        reg_pass = st.text_input("New Password", type="password", key="reg_pass")
+        reg_pass = st.text_input("New Password (min 6 chars)", type="password", key="reg_pass")
         if st.button("Register", key="reg_btn"):
             if len(reg_pass) < 6:
                 st.warning("Password must be at least 6 characters.")
@@ -62,21 +64,34 @@ st.caption("Multi-host pentest dashboard · For authorized testing only")
 # ─── Sidebar ───
 st.sidebar.header("🔧 Scan Control")
 
-# Get user info
 u_info = user_manager.get_user_info(st.session_state.get("username", "Unknown"))
 if u_info:
-    st.sidebar.info(f"👤 **User:** {st.session_state['username']}\n\n⭐ **Tier:** {u_info['tier']}\n\n📊 **Scans Used:** {u_info['scans_used']}")
+    st.sidebar.info(
+        f"👤 **User:** {st.session_state['username']}\n\n"
+        f"⭐ **Tier:** {u_info['tier']}\n\n"
+        f"📊 **Scans Used:** {u_info['scans_used']}"
+    )
     
-    # --- NEW: Upgrade Button ---
-    if u_info["tier"] == "Free":
-        if st.sidebar.button("💳 Upgrade to Pro ($29/mo)", type="primary", key="upgrade_btn"):
-            # እዚህ ጋር ነው Stripe Checkout የሚገባው። ለአሁኑ በራሱ ያሳድገው።
-            user_manager.upgrade_user_to_pro(st.session_state["username"])
-            st.sidebar.success("🎉 Upgraded to Pro! You now have unlimited scans.")
-            st.rerun()
+    if u_info.get("role") == "admin":
+        st.sidebar.success("👑 **Welcome, Admin!**")
+        st.sidebar.metric("💰 Wallet Balance", f"${u_info['wallet']:.2f}")
     else:
-        st.sidebar.success("🌟 You are a Pro user.")
-# ----------------------------
+        if u_info["tier"] == "Free":
+            if st.sidebar.button("💳 Upgrade to Pro ($29/mo)", type="primary", key="upgrade_btn"):
+                # Mock payment gateway
+                conn = sqlite3.connect("logs/users.db")
+                c = conn.cursor()
+                c.execute("UPDATE users SET tier='Pro' WHERE username=?", (st.session_state["username"],))
+                c.execute("UPDATE users SET wallet_balance = wallet_balance + 29.0 WHERE role='admin'")
+                conn.commit()
+                conn.close()
+                st.sidebar.success("🎉 Upgraded to Pro! $29 added to Admin wallet.")
+                st.rerun()
+
+if st.sidebar.button("Logout", key="logout_btn"):
+    st.session_state.authenticated = False
+    st.rerun()
+
 with st.sidebar.form("scan_form"):
     target = st.text_input("Target (IP, Domain, or CIDR)", "192.168.8.1")
     intent = st.selectbox("Intent", ["full_scan", "deploy_honeypot"])
@@ -90,13 +105,13 @@ if submitted:
         st.session_state["scan_target"] = target
         st.session_state["scan_intent"] = intent
         st.session_state["scan_llm"] = use_llm
-        # Clear previous results to trigger a fresh scan
+        # Clear previous results
         st.session_state.pop("scan_result", None)
         st.session_state.pop("scan_explain", None)
         st.session_state.pop("scan_report", None)
         st.rerun()
 
-# ─── Run Scan ───
+# ─── Main Dashboard ───
 # Check Scan Limits
 if "scan_target" in st.session_state and st.session_state.get("scan_result") is None:
     u_info = user_manager.get_user_info(st.session_state["username"])
@@ -104,6 +119,7 @@ if "scan_target" in st.session_state and st.session_state.get("scan_result") is 
         st.error("🚫 **Scan Limit Reached!** You have used your 5 free scans. Please upgrade to Pro on the sidebar.")
         st.stop()
 
+# Run Scan
 if "scan_target" in st.session_state and "scan_result" not in st.session_state:
     from core.agent import AutonomousAgent
     with st.spinner("Scanning " + st.session_state["scan_target"] + "... Please wait."):
@@ -121,26 +137,62 @@ if "scan_target" in st.session_state and "scan_result" not in st.session_state:
             
             report_path = agent.report(results, st.session_state["scan_target"])
             st.session_state["scan_report"] = report_path
+            
+            # Increment scan count
             user_manager.increment_scan_count(st.session_state["username"])
         except Exception as e:
             st.error("Scan failed: " + str(e))
 
-# ─── Show Current Scan ───
+# Display Results
 if "scan_result" in st.session_state:
     results = st.session_state["scan_result"]
+    
+    # 👑 ADMIN DASHBOARD 👑
+    if u_info.get("role") == "admin":
+        st.subheader("👑 Admin Control Center")
+        col1, col2, col3 = st.columns(3)
+        col1.metric("Total Revenue", f"${u_info['wallet']:.2f}")
+        col2.metric("Withdrawable Funds", f"${u_info['wallet']:.2f}")
+        col3.metric("Active Target", st.session_state["scan_target"])
+        
+        st.divider()
+        st.subheader("💸 Withdraw Funds")
+        w_col1, w_col2 = st.columns(2)
+        with w_col1:
+            # የዋሌት መጠን ከ 0 በላይ ከሆነ ብቻ ማውጣት እንዲችል
+            if u_info['wallet'] > 0:
+                withdraw_amount = st.number_input("Amount to Withdraw ($)", min_value=0.0, max_value=float(u_info['wallet']), value=float(u_info['wallet']), step=1.0)
+            else:
+                st.info("Your wallet balance is $0.00. Sell Pro subscriptions to withdraw funds.")
+                withdraw_amount = 0.0
+        with w_col2:
+            withdraw_method = st.selectbox("Destination", ["Bank Account (Stripe)", "Crypto (USDT)", "PayPal"])
+            
+        if st.button("🚀 Initiate Withdrawal", type="primary"):
+            if withdraw_amount > 0 and withdraw_amount <= u_info['wallet']:
+                conn = sqlite3.connect("logs/users.db")
+                c = conn.cursor()
+                c.execute("UPDATE users SET wallet_balance = wallet_balance - ? WHERE username=?", (withdraw_amount, st.session_state['username']))
+                conn.commit()
+                conn.close()
+                st.success(f"✅ ${withdraw_amount:.2f} withdrawal initiated via {withdraw_method}.")
+                st.rerun()
+            else:
+                st.error("Invalid amount.")
+        st.divider()
+
+    # 📊 SCAN RESULTS 📊
     st.subheader("📊 Current Scan: " + st.session_state["scan_target"])
 
     nmap = results.get("nmap", {})
     msf = results.get("msf", {})
 
-    # Metrics row
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Hosts", len(nmap.get("hosts", [])))
     c2.metric("Open Ports", len(nmap.get("open_ports", [])))
     c3.metric("HTTP Services", len(nmap.get("http_services", [])))
     c4.metric("Exploit Candidates", msf.get("count", 0))
 
-    # --- Risk Visualization Chart ---
     st.markdown("### 📊 Risk Distribution")
     chart_data = pd.DataFrame({
         "Category": ["Open Ports", "HTTP Services", "Exploit Candidates", "NSE Vulns"],
@@ -151,21 +203,17 @@ if "scan_result" in st.session_state:
             len(nmap.get("vulnerabilities", []))
         ]
     })
-    
     chart = alt.Chart(chart_data).mark_bar(color="#ff4b4b").encode(
         x=alt.X('Category', sort=None, axis=alt.Axis(labelAngle=0)),
-        y='Count',
-        tooltip=['Category', 'Count']
+        y='Count', tooltip=['Category', 'Count']
     ).properties(height=250)
-    
     st.altair_chart(chart, width="stretch")
     st.divider()
 
-    # LLM assessment (If checked in sidebar)
     if "scan_explain" in st.session_state:
         st.info("🤖 **LLM Assessment**\n\n" + st.session_state["scan_explain"])
 
-    # ─── Tabs (Fixed Order) ───
+    # ─── Tabs ───
     tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9 = st.tabs([
         "🔍 Ports", "💣 Exploits", "🚨 NSE Vulns", "🤖 AI Custom Tests", 
         "🧠 AI Threat Intel", "🛠️ Remediation", "🔐 TLS/PQC", "🕵️ Live Monitor", "📄 Raw JSON"
@@ -175,8 +223,6 @@ if "scan_result" in st.session_state:
         ports = nmap.get("open_ports", [])
         if ports:
             st.dataframe(ports, width="stretch")
-            
-            # Port Distribution Pie Chart
             df_ports = pd.DataFrame(ports)
             if not df_ports.empty and 'service' in df_ports.columns:
                 st.markdown("#### Port Services Distribution")
@@ -205,7 +251,6 @@ if "scan_result" in st.session_state:
                 })
             st.dataframe(display, width="stretch")
             
-            # Active Check Results
             st.divider()
             st.subheader("💥 Active Exploit Verification (Top 3)")
             active_checks = results.get("active_checks", [])
@@ -214,13 +259,12 @@ if "scan_result" in st.session_state:
                     status = chk.get("status", "UNKNOWN")
                     exp = chk.get("exploit", "Unknown")
                     port = chk.get("port", "?")
-                    
                     if status == "VULNERABLE":
                         st.error(f"🚨 **VULNERABLE!** The target is exploitable via `{exp}` on port {port}.")
                     elif status == "SAFE":
                         st.success(f"✅ **SAFE.** The exploit `{exp}` on port {port} was checked and the target is NOT vulnerable.")
                     elif status == "NOT_SUPPORTED":
-                        st.info(f"ℹ️ **Check not supported** for `{exp}` on port {port}. Manual verification needed.")
+                        st.info(f"ℹ️ **Check not supported** for `{exp}` on port {port}.")
                     else:
                         st.warning(f"⚠️ **{status}** for `{exp}` on port {port}.")
             else:
@@ -240,7 +284,7 @@ if "scan_result" in st.session_state:
 
     with tab4:
         st.subheader("🤖 AI-Generated Custom Exploits")
-        st.markdown("The AI analyzed your open ports and wrote custom Python scripts to test them.")
+        st.markdown("The AI analyzed your open ports and wrote custom Python scripts (WAF Evasion included).")
         
         ai_tests = results.get("ai_custom_tests", [])
         if ai_tests:
@@ -257,7 +301,6 @@ if "scan_result" in st.session_state:
                         st.error(output)
                     else:
                         st.success(output)
-                        
                     st.caption(f"AI Script saved at: `{script_path}`")
                     try:
                         with open(script_path, "r") as f:
@@ -289,11 +332,10 @@ if "scan_result" in st.session_state:
         
         st.divider()
         st.subheader("🩺 Self-Healing Execution (Safe Mode)")
-        st.markdown("The AI will generate a fix. **You must review and confirm** before execution.")
         
         col1, col2 = st.columns(2)
         with col1:
-            ssh_user = st.text_input("SSH Username", value="kali" if "localhost" in st.session_state['scan_target'] else "root")
+            ssh_user = st.text_input("SSH Username", value="erscomas" if "localhost" in st.session_state['scan_target'] else "root")
         with col2:
             ssh_pass = st.text_input("SSH Password", type="password")
             
@@ -301,16 +343,13 @@ if "scan_result" in st.session_state:
             with st.spinner("AI is analyzing and generating a fix..."):
                 from modules import auto_fix
                 vuln_info = results.get("ai_threat_analysis", "General system hardening")
-                # ትዕዛዙን ብቻ እናመንጭ
                 cmd = auto_fix.generate_fix_command(st.session_state["scan_target"], vuln_info)
                 st.session_state["generated_fix"] = cmd
         
-        # ትዕዛዙ ከተመነጨ በኋላ ማሳየት እና ማረጋገጥ
         if "generated_fix" in st.session_state:
             st.warning("⚠️ **Review the command below before applying:**")
             st.code(st.session_state["generated_fix"], language="bash")
             
-            # የደህንነት ፍተሻ
             from modules import auto_fix
             is_safe, reason = auto_fix.is_command_safe(st.session_state["generated_fix"])
             
@@ -328,7 +367,6 @@ if "scan_result" in st.session_state:
                                 ssh_pass, 
                                 st.session_state["generated_fix"]
                             )
-                            
                             if success:
                                 st.success("✅ Fix Applied Successfully!")
                                 st.code(output, language="bash")
@@ -342,7 +380,6 @@ if "scan_result" in st.session_state:
             for item in pqc:
                 host = item.get("host", "?")
                 res = item.get("result", {})
-                
                 threat_level = res.get("threat_level", "UNKNOWN")
                 reason = res.get("threat_reason", "")
                 raw_info = res.get("raw_info") or res.get("error") or ""
@@ -356,7 +393,6 @@ if "scan_result" in st.session_state:
                         st.success(f"🟢 **QUANTUM SAFE:** {reason}")
                     else:
                         st.info(f"ℹ️ **STATUS UNKNOWN:** {reason}")
-                        
                     st.code(raw_info, language="text")
         else:
             st.info("No TLS data found.")
@@ -394,7 +430,6 @@ if "scan_result" in st.session_state:
                                         monitor.save_current_state(target_ip, nmap_results)
                                     else:
                                         f.write(f"[{datetime.now().strftime('%H:%M:%S')}] Scan OK. No changes.\n")
-                            
                             stop_event.wait(120)
                             
                     st.session_state.mon_thread = threading.Thread(target=mon_loop, args=(mon_target, stop_event), daemon=True)
@@ -410,7 +445,6 @@ if "scan_result" in st.session_state:
 
         st.divider()
         st.markdown("#### 📜 Live Logs")
-        
         log_file = "logs/live_monitor.log"
         if os.path.exists(log_file):
             with open(log_file, "r") as f:
@@ -425,12 +459,12 @@ if "scan_result" in st.session_state:
     with tab9:
         st.json(results)
 
-    # Buttons below tabs
+    # Footer Buttons
     if "scan_report" in st.session_state:
         st.success("📄 Report saved: " + st.session_state["scan_report"])
 
     if st.button("🔄 Clear and start over", key="clear_btn"):
-        for k in ["scan_target", "scan_intent", "scan_result", "scan_explain", "scan_report"]:
+        for k in ["scan_target", "scan_intent", "scan_result", "scan_explain", "scan_report", "generated_fix"]:
             st.session_state.pop(k, None)
         st.rerun()
 
