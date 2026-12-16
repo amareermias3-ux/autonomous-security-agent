@@ -1,35 +1,45 @@
 # 🛡️ Autonomous Security Agent (ASA)
-**The Ultimate Self-Evolving AI Red Teaming & SaaS Platform**
 
-[![Docker Ready](https://img.shields.io/badge/Docker-Ready-blue?logo=docker)](#)
+**AI-Assisted Security Assessment, Vulnerability Analysis & Monitoring Platform**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)](#)
-[![License: Educational](https://img.shields.io/badge/License-Educational-red.svg)](#-legal-disclaimer)
+[![Docker Ready](https://img.shields.io/badge/Docker-Ready-blue?logo=docker)](#)
 
-ASA is an enterprise-grade, fully autonomous cybersecurity platform. It doesn't just scan for vulnerabilities; it acts as an AI hacker, writes its own custom exploits, heals the network automatically via SSH, and manages users via a built-in SaaS subscription model (Free/Pro/Admin).
+Autonomous Security Agent (ASA) is a modular security assessment and monitoring platform built with Python, Streamlit, Nmap, Metasploit RPC, Nuclei, FFUF, ChromaDB, and local LLMs via Ollama. It supports authorized target scanning, threat correlation, report generation (JSON, HTML, PDF), continuous monitoring with Telegram alerts, and an interactive Streamlit dashboard.
+
+## ⚠️ Legal Disclaimer & Authorized Use
+
+This project is intended **strictly for authorized security testing, lab environments, educational research, and defensive auditing**. You must obtain explicit written permission before scanning or testing any network, host, domain, or application. The authors assume no liability for misuse or unauthorized activity.
 
 ## ✨ Key Features
 
-- 👑 **SaaS Architecture:** Built-in user registration, bcrypt password hashing, Free/Pro tiers, and scan limits.
-- 💰 **Admin Wallet & Revenue:** Admin dashboard to track total revenue, manage users, and simulate withdrawals (Stripe ready).
-- 🧠 **AI-Powered Analysis (RAG):** Uses local LLMs (Ollama) and a Vector Database (ChromaDB) to learn from new CVEs and correlate them with scan results.
-- 🤖 **AI Custom Exploits (WAF Evasion):** If standard tools fail, the AI writes custom Python scripts (with Base64/Hex obfuscation) to bypass WAFs and test vulnerabilities.
-- 🩺 **Self-Healing (Safe Mode):** Generates exact Bash remediation commands. With human-in-the-loop verification, it SSH's into the target and applies the fix automatically.
-- 🕵️ **Continuous Monitoring:** Runs silently in the background with Telegram alerts for new open ports.
-- 🔐 **Quantum Threat Analysis (PQC):** Detects if your TLS setup (e.g., X25519) is vulnerable to future quantum attacks.
-- 💬 **Pro AI Chatbot:** Premium users can chat directly with the AI agent about their scan results.
+- **Authorized Scope Enforcement:** Validates target IPs/CIDRs against `config/settings.yaml` before scanning.
+- **Reconnaissance & Web Scanning:** Integrates `python-nmap` (including optional NSE scripts), `nuclei`, and `ffuf` directory fuzzing.
+- **Exploit Candidate & Active Check:** Correlates discovered services with Metasploit modules and runs safe `check()` verification via `pymetasploit3`.
+- **AI Analysis & RAG Memory:** Uses Ollama (`core/llm.py`) and ChromaDB (`modules/rag_memory.py`) to correlate scan findings and CVE threat intelligence.
+- **TLS / Post-Quantum Check:** Inspects TLS endpoints with OpenSSL (`modules/pqc_checker.py`) to highlight classical key exchange vs. PQC readiness.
+- **Reporting & Continuous Monitoring:** Exports JSON, HTML, and PDF reports (`output/`) and monitors targets with Telegram notifications.
+- **Interactive Dashboard:** Multi-tab Streamlit interface (`streamlit_app.py`) with user accounts, scan history, and live monitor controls.
 
-## 🚀 Quick Start (Docker)
+## 📁 Project Structure
 
-The easiest way to run ASA is via Docker.
+- `main.py` — CLI entry point (single scan, `--ask`, `--explain`, `--monitor`)
+- `streamlit_app.py` — Web dashboard interface
+- `core/agent.py` — Main orchestration and scan pipeline
+- `core/llm.py` & `core/reporter.py` — LLM client and JSON/HTML report generator
+- `modules/` — Nmap, Metasploit, web scanners, threat intel, RAG memory, PQC checker, PDF reporter, and monitoring modules
+- `config/settings.yaml` & `.env.example` — Configuration and environment templates
+- `Dockerfile` & `start.sh` — Container build and startup scripts
+
+## 🚀 Installation & Setup
+
+### 1. Clone and Create Virtual Environment
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/amareermias3-ux/autonomous-security-agent.git
+git clone [https://github.com/amareermias3-ux/autonomous-security-agent.git](https://github.com/amareermias3-ux/autonomous-security-agent.git)
 cd autonomous-security-agent
-
-# 2. Configure your authorized targets and Telegram token
-nano config/settings.yaml
-
-# 3. Build and run
-docker build -t security-agent .
-docker run -d --name agent --cap-add=NET_RAW -p 8501:8501 security-agent
+python3 -m venv venv
+source venv/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
