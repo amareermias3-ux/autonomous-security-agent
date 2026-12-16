@@ -26,7 +26,8 @@ Rules:
 Context:
 {context_str}
 """
-script_code = llm.query(prompt, config_path).strip()
+
+    script_code = llm.query(prompt, config_path).strip()
     script_code = script_code.replace("```python", "").replace("```", "").strip()
 
     # Strip stray markdown bold headers or non-code preamble lines before Python code
@@ -45,6 +46,15 @@ script_code = llm.query(prompt, config_path).strip()
 
     if cleaned_lines:
         script_code = "\n".join(cleaned_lines).strip()
+
+    os.makedirs("logs/ai_scripts", exist_ok=True)
+    safe_svc = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in str(service_name))
+    script_path = f"logs/ai_scripts/ai_test_{port}_{safe_svc}.py"
+
+    with open(script_path, "w", encoding="utf-8") as f:
+        f.write(script_code)
+
+    print(f"[✓] AI generated a custom script: {script_path}")
 
     # Validate syntax before executing
     try:
