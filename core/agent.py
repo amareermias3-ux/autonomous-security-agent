@@ -89,7 +89,7 @@ class AutonomousAgent:
             return "deploy_honeypot"
         return "full_scan"
 
-def explain(self, results):
+    def explain(self, results):
         summary = "Defensive audit log summary:\n"
         nmap = results.get("nmap", {})
         summary += "- Exposed ports count: " + str(len(nmap.get("open_ports", []))) + "\n"
