@@ -214,8 +214,8 @@ if "scan_result" in st.session_state:
         st.info("🤖 **LLM Assessment**\n\n" + st.session_state["scan_explain"])
 
     # ─── Tabs ───
-    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10 = st.tabs([
-        "🔍 Ports", "💣 Exploits", "🚨 NSE Vulns", "🤖 AI Custom Tests", 
+    tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, tab9, tab10, tab11 = st.tabs([
+        "🔍 Ports", "💣 Exploits", "🚨 NSE Vulns", "🌐 Web Vulns (Nuclei)", "🤖 AI Custom Tests", 
         "🧠 AI Threat Intel", "🛠️ Remediation", "🔐 TLS/PQC", "🕵️ Live Monitor", "📄 Raw JSON", "💬 AI Chat"
     ])
 
@@ -283,6 +283,31 @@ if "scan_result" in st.session_state:
             st.success("No vulnerabilities detected by NSE scripts (or NSE is disabled).")
 
     with tab4:
+        st.subheader("🌐 Web Application Vulnerabilities")
+        
+        # 1. Nuclei Results
+        web_vulns = results.get("web_vulns", {})
+        st.markdown("#### 🚨 Nuclei Scan (CVEs & Misconfigurations)")
+        if web_vulns.get("count", 0) > 0:
+            st.warning(f"Found {web_vulns['count']} web vulnerabilities!")
+            for v in web_vulns["vulnerabilities"]:
+                st.error(f"[{v['severity'].upper()}] {v['name']} at {v['matched_at']}")
+        else:
+            st.success("No critical CVEs found by Nuclei.")
+
+        st.divider()
+
+        # 2. FFUF Results (Hidden Directories)
+        st.markdown("#### 🕵️ Directory Fuzzing (Hidden Files/Admin Panels)")
+        fuzz_res = results.get("dir_fuzzing", {})
+        if fuzz_res.get("count", 0) > 0:
+            st.warning(f"Found {fuzz_res['count']} hidden directories/pages!")
+            for f in fuzz_res["findings"]:
+                st.info(f"Path: `{f['path']}` | Status Code: {f['status']} | Length: {f['length']}")
+        else:
+            st.info("No hidden directories found (or ffuf failed).")
+
+    with tab5:
         st.subheader("🤖 AI-Generated Custom Exploits")
         st.markdown("The AI analyzed your open ports and wrote custom Python scripts (WAF Evasion included).")
         
@@ -311,7 +336,7 @@ if "scan_result" in st.session_state:
         else:
             st.info("No AI custom tests were performed.")
 
-    with tab5:
+    with tab6:
         st.subheader("🧠 AI Threat Analysis")
         ai_text = results.get("ai_threat_analysis", "No AI analysis available.")
         st.info(ai_text)
@@ -325,7 +350,7 @@ if "scan_result" in st.session_state:
         else:
             st.warning("No threat intel data found.")
 
-    with tab6:
+    with tab7:
         st.subheader("🛠️ Automated Remediation Plan")
         rem = results.get("remediation_plan", "No remediation plan generated.")
         st.markdown(rem)
@@ -374,7 +399,7 @@ if "scan_result" in st.session_state:
                                 st.error("❌ Failed to apply fix.")
                                 st.code(error, language="bash")
 
-    with tab7:
+    with tab8:
         pqc = results.get("pqc", [])
         if isinstance(pqc, list) and pqc:
             for item in pqc:
@@ -397,7 +422,7 @@ if "scan_result" in st.session_state:
         else:
             st.info("No TLS data found.")
 
-    with tab8:
+    with tab9:
         st.subheader("🕵️ Continuous Monitoring (Live)")
         st.markdown("Run the background monitor directly from the dashboard.")
         
@@ -456,10 +481,10 @@ if "scan_result" in st.session_state:
         else:
             st.info("No logs yet. Start the monitor to see live events.")
 
-    with tab9:
+    with tab10:
         st.json(results)
 
-    with tab10:
+    with tab11:
         st.subheader("💬 Security AI Chatbot (Pro Feature)")
         
         # ተጠቃሚው Pro ካልሆነ እንዳይጠቀም
