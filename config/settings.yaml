@@ -1,13 +1,13 @@
 llm:
   provider: "ollama"
-  model: "llama3.2:1b"  # <--- ከ 3b ወደ 1b ቀይረነዋል
+  model: "llama3.2:1b"
   base_url: "http://localhost:11434"
 target:
   authorized_ips:
     - "127.0.0.1/32"
     - "192.168.8.0/24"
   max_scan_intensity: 3
-  enable_nse: true  # <--- ይህን ጨምር
+  enable_nse: true
 metasploit:
   rpc_host: "127.0.0.1"
   rpc_port: 55553
@@ -19,9 +19,9 @@ burp:
 pqc:
   enabled: true
 monitor:
-  interval_minutes: 2  # ለፈተና በየ 2 ደቂቃው (ከፈተና በኋላ ወደ 60 መልሰው)
+  interval_minutes: 60
   telegram:
-    bot_token: "9258091277:AAES_5GqsgGvOvdSDFQsZ82W2JP6uKu2IAc"
-    chat_id: "8878200031"
+    bot_token: "YOUR_TELEGRAM_BOT_TOKEN_HERE"
+    chat_id: "YOUR_TELEGRAM_CHAT_ID_HERE"
 dashboard:
-  password_hash: "$2b$12$h0LZ8Eu6S8DlPLunBeBaBeL/L/iBZY9WQqVpIjgdDVRJxPNKTEhvm"  # <--- የኮፒ ያደረግከውን እዚህ ለጥፈው
+  password_hash: ""

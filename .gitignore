@@ -1,29 +1,27 @@
-# Python
+# Python & virtual environments
 __pycache__/
 *.py[cod]
 *$py.class
-*.so
-.Python
+*.egg-info/
+build/
+dist/
 venv/
-env/
-ENV/
 .venv/
+env/
 
-# Project-specific
+# Local environment & secrets
+.env
+*.pem
+*.key
+
+# Runtime logs, outputs, databases, and bundles
 logs/
 output/
-*.log
+bundle.txt
+project_clean.tar.gz
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
+# OS & editor files
 .DS_Store
 Thumbs.db
-
-# Secrets (if you ever add .env)
-.env
-*.secret
+.vscode/
+.idea/
