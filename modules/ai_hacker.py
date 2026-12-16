@@ -1,58 +1,81 @@
-import subprocess
 import os
+import py_compile
+import subprocess
 from core import llm
 from modules import rag_memory
 
+
 def generate_and_run_custom_test(target_ip, service_name, port, config_path="config/settings.yaml"):
-    """Asks the LLM to write a custom python script to test a specific service."""
-    print(f"[*] AI is writing a custom script to test {service_name} on port {port}...")
-    
-    # --- NEW: Ask the Vector DB for relevant historical threats ---
-    historical_context = rag_memory.query_relevant_threats(f"{service_name} port {port} exploit", n_results=2)
-    context_str = "\n".join(historical_context) if historical_context else "No previous context found."
-    
-    # ለ AI የሚሰጥ ትእዛዝ (Prompt) - WAF Evasion
-    prompt = f"""
-    You are an elite offensive security AI. Write a very short Python script to test if a {service_name} service on {target_ip}:{port} is vulnerable.
-    
-    CRITICAL RULES:
-    1. The script must NOT perform destructive actions.
-    2. It should check for common misconfigurations.
-    3. **WAF Evasion:** You must obfuscate the payload. Use Base64 encoding, Hex encoding, or character code manipulation (e.g., chr(65)) for any suspicious strings (like 'SELECT', 'admin', '../') so it bypasses a WAF.
-    4. Print "VULNERABLE: <reason>" if it finds a flaw. Otherwise, print "SECURE".
-    5. Return ONLY raw Python code. DO NOT wrap it in markdown ```python ... ```.
-    """    
+    """Asks the LLM to generate a non-destructive Python check, validates syntax, and runs it."""
+    print(f"[*] AI is writing a custom check script for {service_name} on port {port}...")
+
+    historical_context = rag_memory.query_relevant_threats(
+        f"{service_name} port {port} exposure", n_results=2
+    )
+    context_str = "\n".join(historical_context) if historical_context else "No prior context."
+
+    prompt = f"""You are a defensive security engineer.
+Write a short, safe, non-destructive Python 3 script to check banner/service response on {target_ip}:{port} ({service_name}).
+
+Rules:
+1. Read-only / non-destructive checks only (short socket timeout like 3s).
+2. Do NOT mark a normal TCP connection alone as VULNERABLE.
+3. If a clear banner or misconfiguration indicator is observed, print "FINDING: <detail>"; otherwise print "NO_ISSUE".
+4. Output ONLY valid Python code with no markdown fences.
+
+Context:
+{context_str}
+"""
+
     script_code = llm.query(prompt, config_path).strip()
-    
-    # ማርክዳውን (Markdown) ምልክቶች ካሉ አጽዳ
     script_code = script_code.replace("```python", "").replace("```", "").strip()
 
-    # ኮዱን በ logs/ ፎልደር ውስጥ አስቀምጥ
     os.makedirs("logs/ai_scripts", exist_ok=True)
-    script_path = f"logs/ai_scripts/ai_test_{port}_{service_name}.py"
-    with open(script_path, "w") as f:
+    safe_svc = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in str(service_name))
+    script_path = f"logs/ai_scripts/ai_test_{port}_{safe_svc}.py"
+
+    with open(script_path, "w", encoding="utf-8") as f:
         f.write(script_code)
-        
+
     print(f"[✓] AI generated a custom script: {script_path}")
-    
-    # የ AI ኮዱን ሮጥ
+
+    # Validate syntax before executing
     try:
-        result = subprocess.run(
-            ["python", script_path], 
-            capture_output=True, 
-            text=True, 
-            timeout=15
-        )
-        output = (result.stdout or "") + (result.stderr or "")
-        output = output.strip() or "Script executed with no output."
-        
+        py_compile.compile(script_path, doraise=True)
+    except py_compile.PyCompileError as e:
         return {
             "port": port,
             "service": service_name,
             "script_path": script_path,
-            "output": output
+            "output": f"Syntax validation failed (skipped execution): {e}",
+        }
+
+    try:
+        result = subprocess.run(
+            ["python3", script_path],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        output = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
+        output = output or "Script executed with no output."
+        return {
+            "port": port,
+            "service": service_name,
+            "script_path": script_path,
+            "output": output,
         }
     except subprocess.TimeoutExpired:
-        return {"port": port, "service": service_name, "script_path": script_path, "output": "Script timed out."}
+        return {
+            "port": port,
+            "service": service_name,
+            "script_path": script_path,
+            "output": "Script timed out.",
+        }
     except Exception as e:
-        return {"port": port, "service": service_name, "script_path": script_path, "output": f"Execution error: {str(e)}"}
+        return {
+            "port": port,
+            "service": service_name,
+            "script_path": script_path,
+            "output": f"Execution error: {e}",
+        }
