@@ -281,73 +281,50 @@ if "scan_result" in st.session_state:
                     st.code(v['output'], language="text")
         else:
             st.success("No vulnerabilities detected by NSE scripts (or NSE is disabled).")
+        with tab4:
+            st.subheader("🌐 Web Application Vulnerabilities")
 
-with tab4:
-        st.subheader("🌐 Web Application Vulnerabilities")
+            # 1. Nuclei Results
+            web_vulns = results.get("web_vulns", {})
+            st.markdown("#### 🚨 Nuclei Scan (CVEs & Misconfigurations)")
+            if web_vulns.get("count", 0) > 0:
+                st.warning(f"Found {web_vulns['count']} web vulnerabilities!")
+                for v in web_vulns["vulnerabilities"]:
+                    st.error(f"[{v['severity'].upper()}] {v['name']} at {v['matched_at']}")
+            elif web_vulns.get("skipped"):
+                st.info(f"Nuclei skipped: {web_vulns.get('reason', 'Not available')}")
+            else:
+                st.success("No critical CVEs found by Nuclei.")
 
-        # 1. Nuclei Results
-        web_vulns = results.get("web_vulns", {})
-        st.markdown("#### 🚨 Nuclei Scan (CVEs & Misconfigurations)")
-        if web_vulns.get("count", 0) > 0:
-            st.warning(f"Found {web_vulns['count']} web vulnerabilities!")
-            for v in web_vulns["vulnerabilities"]:
-                st.error(f"[{v['severity'].upper()}] {v['name']} at {v['matched_at']}")
-        elif web_vulns.get("skipped"):
-            st.info(f"Nuclei skipped: {web_vulns.get('reason', 'Not available')}")
-        else:
-            st.success("No critical CVEs found by Nuclei.")
+            st.divider()
 
-        st.divider()
+            # 2. FFUF Results (Hidden Directories)
+            st.markdown("#### 🕵️ Directory Fuzzing (Hidden Files/Admin Panels)")
+            fuzz_res = results.get("dir_fuzzing", {})
+            filtered_out = fuzz_res.get("filtered_out_count", 0)
+            soft_lengths = fuzz_res.get("soft_404_lengths", [])
 
-        # 2. FFUF Results (Hidden Directories)
-        st.markdown("#### 🕵️ Directory Fuzzing (Hidden Files/Admin Panels)")
-        fuzz_res = results.get("dir_fuzzing", {})
-        filtered_out = fuzz_res.get("filtered_out_count", 0)
-        soft_lengths = fuzz_res.get("soft_404_lengths", [])
+            if filtered_out > 0:
+                st.info(
+                    f"Filtered out {filtered_out} likely soft-404/catch-all responses "
+                    f"(repeated lengths: {soft_lengths})."
+                )
 
-        if filtered_out > 0:
-            st.info(
-                f"Filtered out {filtered_out} likely soft-404/catch-all responses "
-                f"(repeated lengths: {soft_lengths})."
-            )
-
-        if fuzz_res.get("count", 0) > 0:
-            st.warning(f"Found {fuzz_res['count']} distinct hidden directories/pages!")
-            for f in fuzz_res["findings"]:
-                st.info(f"Path: `{f['path']}` | Status Code: {f['status']} | Length: {f['length']}")
-            if fuzz_res.get("truncated"):
-                st.caption("Showing first 50 filtered findings.")
-        elif fuzz_res.get("skipped"):
-            st.info(f"FFUF skipped: {fuzz_res.get('reason', 'Not available')}")
-        else:
-            st.info("No distinct hidden directories found.")
-
-        # 1. Nuclei Results
-        web_vulns = results.get("web_vulns", {})
-        st.markdown("#### 🚨 Nuclei Scan (CVEs & Misconfigurations)")
-        if web_vulns.get("count", 0) > 0:
-            st.warning(f"Found {web_vulns['count']} web vulnerabilities!")
-            for v in web_vulns["vulnerabilities"]:
-                st.error(f"[{v['severity'].upper()}] {v['name']} at {v['matched_at']}")
-        else:
-            st.success("No critical CVEs found by Nuclei.")
-
-        st.divider()
-
-        # 2. FFUF Results (Hidden Directories)
-        st.markdown("#### 🕵️ Directory Fuzzing (Hidden Files/Admin Panels)")
-        fuzz_res = results.get("dir_fuzzing", {})
-        if fuzz_res.get("count", 0) > 0:
-            st.warning(f"Found {fuzz_res['count']} hidden directories/pages!")
-            for f in fuzz_res["findings"]:
-                st.info(f"Path: `{f['path']}` | Status Code: {f['status']} | Length: {f['length']}")
-        else:
-            st.info("No hidden directories found (or ffuf failed).")
+            if fuzz_res.get("count", 0) > 0:
+                st.warning(f"Found {fuzz_res['count']} distinct hidden directories/pages!")
+                for f in fuzz_res["findings"]:
+                    st.info(f"Path: `{f['path']}` | Status Code: {f['status']} | Length: {f['length']}")
+                if fuzz_res.get("truncated"):
+                    st.caption("Showing first 50 filtered findings.")
+            elif fuzz_res.get("skipped"):
+                st.info(f"FFUF skipped: {fuzz_res.get('reason', 'Not available')}")
+            else:
+                st.info("No distinct hidden directories found.")
 
     with tab5:
         st.subheader("🤖 AI-Generated Custom Exploits")
         st.markdown("The AI analyzed your open ports and wrote custom Python scripts (WAF Evasion included).")
-        
+
         ai_tests = results.get("ai_custom_tests", [])
         if ai_tests:
             for test in ai_tests:
@@ -355,9 +332,9 @@ with tab4:
                 service = test.get("service", "?")
                 output = test.get("output", "")
                 script_path = test.get("script_path", "")
-                
+
                 is_vulnerable = "VULNERABLE" in output.upper()
-                
+
                 with st.expander(f"Port {port} ({service}) - {'🚨 VULNERABLE' if is_vulnerable else '✅ SECURE'}", expanded=is_vulnerable):
                     if is_vulnerable:
                         st.error(output)
@@ -377,7 +354,7 @@ with tab4:
         st.subheader("🧠 AI Threat Analysis")
         ai_text = results.get("ai_threat_analysis", "No AI analysis available.")
         st.info(ai_text)
-        
+
         st.subheader("🌍 Latest Threat Intelligence (CVEs)")
         intel = results.get("threat_intel", [])
         if isinstance(intel, list) and intel:
@@ -391,30 +368,30 @@ with tab4:
         st.subheader("🛠️ Automated Remediation Plan")
         rem = results.get("remediation_plan", "No remediation plan generated.")
         st.markdown(rem)
-        
+
         st.divider()
         st.subheader("🩺 Self-Healing Execution (Safe Mode)")
-        
+
         col1, col2 = st.columns(2)
         with col1:
             ssh_user = st.text_input("SSH Username", value="erscomas" if "localhost" in st.session_state['scan_target'] else "root")
         with col2:
             ssh_pass = st.text_input("SSH Password", type="password")
-            
+
         if st.button("🤖 Generate Fix Command", type="secondary"):
             with st.spinner("AI is analyzing and generating a fix..."):
                 from modules import auto_fix
                 vuln_info = results.get("ai_threat_analysis", "General system hardening")
                 cmd = auto_fix.generate_fix_command(st.session_state["scan_target"], vuln_info)
                 st.session_state["generated_fix"] = cmd
-        
+
         if "generated_fix" in st.session_state:
             st.warning("⚠️ **Review the command below before applying:**")
             st.code(st.session_state["generated_fix"], language="bash")
-            
+
             from modules import auto_fix
             is_safe, reason = auto_fix.is_command_safe(st.session_state["generated_fix"])
-            
+
             if not is_safe:
                 st.error(f"🚨 **BLOCKED:** {reason}. The AI generated a destructive command.")
             else:
@@ -445,7 +422,7 @@ with tab4:
                 threat_level = res.get("threat_level", "UNKNOWN")
                 reason = res.get("threat_reason", "")
                 raw_info = res.get("raw_info") or res.get("error") or ""
-                
+
                 with st.expander(f"Host: {host} - Status: {threat_level}", expanded=True):
                     if threat_level == "CRITICAL":
                         st.error(f"🔴 **QUANTUM VULNERABLE:** {reason}")
@@ -462,7 +439,7 @@ with tab4:
     with tab9:
         st.subheader("🕵️ Continuous Monitoring (Live)")
         st.markdown("Run the background monitor directly from the dashboard.")
-        
+
         col1, col2 = st.columns([3, 1])
         with col1:
             mon_target = st.text_input("Monitor Target (IP or Domain)", "192.168.8.1", key="mon_target")
@@ -473,14 +450,14 @@ with tab4:
                 if "mon_thread" not in st.session_state or not st.session_state.mon_thread.is_alive():
                     stop_event = threading.Event()
                     st.session_state.stop_monitor_event = stop_event
-                    
+
                     def mon_loop(target_ip, stop_event):
                         from modules import recon_nmap, monitor, alerts
                         while not stop_event.is_set():
                             nmap_results = recon_nmap.run_scan(target_ip)
                             old_state = monitor.get_previous_state(target_ip)
                             alert_msg = monitor.compare_states(old_state, nmap_results, target_ip)
-                            
+
                             with open("logs/live_monitor.log", "a") as f:
                                 if alert_msg:
                                     alerts.send_telegram_alert(alert_msg)
@@ -493,7 +470,7 @@ with tab4:
                                     else:
                                         f.write(f"[{datetime.now().strftime('%H:%M:%S')}] Scan OK. No changes.\n")
                             stop_event.wait(120)
-                            
+
                     st.session_state.mon_thread = threading.Thread(target=mon_loop, args=(mon_target, stop_event), daemon=True)
                     st.session_state.mon_thread.start()
                     st.success("Monitoring started in background. Wait 2 minutes for the first scan.")
@@ -523,13 +500,13 @@ with tab4:
 
     with tab11:
         st.subheader("💬 Security AI Chatbot (Pro Feature)")
-        
+
         # ተጠቃሚው Pro ካልሆነ እንዳይጠቀም
         if u_info["tier"] != "Pro":
             st.warning("🔒 This is a premium feature. Please upgrade to Pro to chat with the AI.")
         else:
             st.markdown("Ask the AI anything about your scan results or general cybersecurity.")
-            
+
             # የቻት ታሪክ ማስታወሻ (Session State)
             if "messages" not in st.session_state:
                 st.session_state.messages = []
@@ -553,10 +530,10 @@ with tab4:
                         # የስካኑን ውጤት እንደ ኮንቴክስት አካትተን እንላክ
                         scan_context = str(results.get("ai_threat_analysis", ""))
                         full_prompt = f"Context: {scan_context}\n\nUser Question: {prompt}\n\nAI Answer:"
-                        
+
                         response = llm.query(full_prompt)
                         st.markdown(response)
-                
+
                 # የ AI መልስን አስቀምጥ
                 st.session_state.messages.append({"role": "assistant", "content": response})
 
