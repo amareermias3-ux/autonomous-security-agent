@@ -1,35 +1,39 @@
 import requests
 import yaml
 
-def query(prompt, config_path="config/settings.yaml"):
-    with open(config_path) as f:
+
+def query(prompt, config_path="config/settings.yaml", max_tokens=256, timeout=180):
+    with open(config_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
     provider = cfg["llm"]["provider"]
     model = cfg["llm"]["model"]
-    base_url = cfg["llm"]["base_url"]
+    base_url = cfg["llm"]["base_url"].rstrip("/")
 
     if provider == "ollama":
         try:
             resp = requests.post(
-                base_url + "/api/generate",
+                f"{base_url}/api/generate",
                 json={
-                    "model": model, 
-                    "prompt": prompt, 
+                    "model": model,
+                    "prompt": prompt,
                     "stream": False,
+                    "keep_alive": "10m",
                     "options": {
-                        "num_predict": 200  # <--- ከ200 ቃላት በላይ እንዳይጽፍ መገደቢያ (ለፍጥነት)
-                    }
+                        "num_predict": max_tokens,
+                        "temperature": 0.3,
+                    },
                 },
-                timeout=180 # ጊዜውን ከ300 ወደ 180 ቀንሰነዋል (ከ3 ደቂቃ በላይ እንዳይጠብቅ)
+                timeout=timeout,
             )
             if resp.status_code == 200:
-                return resp.json().get("response", "").strip()
-            return "[LLM error: HTTP " + str(resp.status_code) + "]"
+                text = resp.json().get("response", "").strip()
+                return text or "[LLM returned an empty response.]"
+            return f"[LLM error: HTTP {resp.status_code}]"
         except requests.exceptions.ConnectionError:
             return "[LLM not available - is Ollama running?]"
         except requests.exceptions.Timeout:
             return "[LLM error: Request timed out]"
         except Exception as e:
-            return "[LLM error: " + str(e) + "]"
+            return f"[LLM error: {e}]"
     return "[Unknown LLM provider]"
