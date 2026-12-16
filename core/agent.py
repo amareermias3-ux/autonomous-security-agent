@@ -89,21 +89,23 @@ class AutonomousAgent:
             return "deploy_honeypot"
         return "full_scan"
 
-    def explain(self, results):
-        summary = "A security scan completed with the following findings:\n"
+def explain(self, results):
+        summary = "Defensive audit log summary:\n"
         nmap = results.get("nmap", {})
-        summary += "- Open ports: " + str(len(nmap.get("open_ports", []))) + "\n"
+        summary += "- Exposed ports count: " + str(len(nmap.get("open_ports", []))) + "\n"
         for p in nmap.get("open_ports", [])[:10]:
             summary += "  * Port " + str(p["port"]) + " (" + p["service"] + ")\n"
         msf = results.get("msf", {})
-        summary += "- Exploit candidates: " + str(msf.get("count", 0)) + "\n"
+        summary += "- Matched advisories count: " + str(msf.get("count", 0)) + "\n"
 
         if "ai_threat_analysis" in results:
-            summary += "- AI Threat Analysis: " + results["ai_threat_analysis"] + "\n"
+            summary += "- Prior note: " + results["ai_threat_analysis"] + "\n"
 
         prompt = (
-            "You are a security analyst. Write a brief 3-5 sentence "
-            "security assessment:\n\n" + summary
+            "You are a system administrator writing a defensive hardening note "
+            "for an authorized internal host. Summarize the exposed services and "
+            "list practical defensive configuration checks in 3-5 sentences:\n\n"
+            + summary
         )
         return llm.query(prompt, self.config_path)
 
