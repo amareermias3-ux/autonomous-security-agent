@@ -1,13 +1,24 @@
-import yaml
+import concurrent.futures
+from datetime import datetime
 import ipaddress
 import logging
 import os
-import concurrent.futures
-from datetime import datetime
 from urllib.parse import urlparse
-from modules import (recon_nmap, exploit_msf, web_burp, pqc_checker, 
-                     honeypot_gen, threat_intel, domain_recon, active_exploit, web_scanner)
+import yaml
+
 from core import llm, reporter
+from modules import (
+    recon_nmap,
+    exploit_msf,
+    web_burp,
+    pqc_checker,
+    honeypot_gen,
+    threat_intel,
+    domain_recon,
+    active_exploit,
+    web_scanner,
+    ai_hacker,
+)
 
 
 def _setup_logger():
@@ -86,7 +97,7 @@ class AutonomousAgent:
             summary += "  * Port " + str(p["port"]) + " (" + p["service"] + ")\n"
         msf = results.get("msf", {})
         summary += "- Exploit candidates: " + str(msf.get("count", 0)) + "\n"
-        
+
         if "ai_threat_analysis" in results:
             summary += "- AI Threat Analysis: " + results["ai_threat_analysis"] + "\n"
 
@@ -99,20 +110,20 @@ class AutonomousAgent:
     def _scan_single_target(self, target_ip, custom_port=None):
         """Runs the scan logic for a single IP/Domain (Used for multi-threading)"""
         self.log.info(f"Starting parallel scan for: {target_ip}")
-        
+
         if not self._is_authorized(target_ip):
             return {"target": target_ip, "error": "Not authorized"}
 
-        res = {}  # <--- ይህ መስመር ነው የጎደለህ
+        res = {}
         print(f"[*] Scanning {target_ip}...")
-        
+
         # 1. Nmap (Pass the custom port)
         res["nmap"] = recon_nmap.run_scan(target_ip, custom_port=custom_port)
-        
+
         # 2. MSF & Web Scanning & AI
         if res["nmap"].get("open_ports"):
             res["msf"] = exploit_msf.check_exploits(target_ip, res["nmap"]["open_ports"])
-            
+
             # --- Web Vulnerability Scanning (Nuclei & FFUF) ---
             if res["nmap"].get("http_services"):
                 http_port = res["nmap"]["http_services"][0]
@@ -137,24 +148,39 @@ class AutonomousAgent:
                 active_checks.append(check_res)
             res["active_checks"] = active_checks
 
+            # AI Custom Tests (up to 2 open ports)
+            ai_custom_tests = []
+            for p_info in res["nmap"].get("open_ports", [])[:2]:
+                p_num = p_info.get("port")
+                p_svc = p_info.get("service") or "unknown"
+                if p_num:
+                    test_res = ai_hacker.generate_and_run_custom_test(
+                        target_ip, p_svc, p_num, self.config_path
+                    )
+                    ai_custom_tests.append(test_res)
+            res["ai_custom_tests"] = ai_custom_tests
+
             # Threat Intel
             threats = threat_intel.fetch_latest_cves(limit=3)
             res["threat_intel"] = threats
-            
+
             # AI Analysis & Remediation
             context = f"=== SCAN RESULTS for {target_ip} ===\n"
             for port in res["nmap"].get("open_ports", []):
                 context += f"Port: {port['port']} | Service: {port['service']}\n"
-            
+
             vulns = res["nmap"].get("vulnerabilities", [])
             if vulns:
                 context += "\nNSE FINDINGS:\n"
                 for v in vulns:
                     context += f"- {v['script']} on port {v['port']}\n"
 
-            combined_prompt = f"You are an AI. Provide a 2-sentence Threat Analysis and a 3-step Remediation Plan for this scan. Keep under 100 words.\n\n{context}"
+            combined_prompt = (
+                "You are an AI. Provide a 2-sentence Threat Analysis and a 3-step "
+                "Remediation Plan for this scan. Keep under 100 words.\n\n" + context
+            )
             ai_response = llm.query(combined_prompt, self.config_path)
-            
+
             res["ai_threat_analysis"] = ai_response
             res["remediation_plan"] = ai_response
         else:
@@ -165,12 +191,12 @@ class AutonomousAgent:
         # 3. PQC
         if self.config["pqc"]["enabled"] and res["nmap"].get("tls_services"):
             res["pqc"] = [{"host": target_ip, "result": pqc_checker.check_tls(target_ip)}]
-            
+
         return {"target": target_ip, "data": res}
 
     def execute(self, target_input, user_intent="full_scan"):
         self.log.info("Starting scan sequence: target=" + target_input)
-        
+
         custom_port = None
 
         # --- NEW: Clean URLs and extract custom ports ---
@@ -193,7 +219,7 @@ class AutonomousAgent:
 
         # 1. Parse targets (Comma separated or CIDR)
         targets_to_scan = []
-        
+
         if not self._is_ip(target_input) and "/" not in target_input and "," not in target_input:
             print(f"[*] Resolving domain: {target_input}")
             resolved = domain_recon.resolve_domain(target_input)
@@ -207,7 +233,7 @@ class AutonomousAgent:
             targets_to_scan = [ip.strip() for ip in target_input.split(",") if ip.strip()]
 
         all_results = {}
-        
+
         if len(targets_to_scan) == 1:
             # Pass the custom port to the single scan function
             single_res = self._scan_single_target(targets_to_scan[0], custom_port=custom_port)
@@ -219,7 +245,7 @@ class AutonomousAgent:
         print(f"[*] Starting parallel scan for {len(targets_to_scan)} targets...")
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             futures = {executor.submit(self._scan_single_target, t): t for t in targets_to_scan}
-            
+
             for future in concurrent.futures.as_completed(futures):
                 target_ip = futures[future]
                 try:
@@ -228,13 +254,13 @@ class AutonomousAgent:
                 except Exception as exc:
                     print(f"[!] Target {target_ip} generated an exception: {exc}")
                     all_results[target_ip] = {"error": str(exc)}
-                    
+
         return all_results
 
     def report(self, results, target):
         # 1. Generate JSON & HTML
         path_json = reporter.generate(results, target)
-        
+
         # 2. Generate PDF
         from modules import pdf_reporter
         try:
