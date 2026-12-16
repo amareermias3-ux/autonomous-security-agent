@@ -282,9 +282,46 @@ if "scan_result" in st.session_state:
         else:
             st.success("No vulnerabilities detected by NSE scripts (or NSE is disabled).")
 
-    with tab4:
+with tab4:
         st.subheader("🌐 Web Application Vulnerabilities")
-        
+
+        # 1. Nuclei Results
+        web_vulns = results.get("web_vulns", {})
+        st.markdown("#### 🚨 Nuclei Scan (CVEs & Misconfigurations)")
+        if web_vulns.get("count", 0) > 0:
+            st.warning(f"Found {web_vulns['count']} web vulnerabilities!")
+            for v in web_vulns["vulnerabilities"]:
+                st.error(f"[{v['severity'].upper()}] {v['name']} at {v['matched_at']}")
+        elif web_vulns.get("skipped"):
+            st.info(f"Nuclei skipped: {web_vulns.get('reason', 'Not available')}")
+        else:
+            st.success("No critical CVEs found by Nuclei.")
+
+        st.divider()
+
+        # 2. FFUF Results (Hidden Directories)
+        st.markdown("#### 🕵️ Directory Fuzzing (Hidden Files/Admin Panels)")
+        fuzz_res = results.get("dir_fuzzing", {})
+        filtered_out = fuzz_res.get("filtered_out_count", 0)
+        soft_lengths = fuzz_res.get("soft_404_lengths", [])
+
+        if filtered_out > 0:
+            st.info(
+                f"Filtered out {filtered_out} likely soft-404/catch-all responses "
+                f"(repeated lengths: {soft_lengths})."
+            )
+
+        if fuzz_res.get("count", 0) > 0:
+            st.warning(f"Found {fuzz_res['count']} distinct hidden directories/pages!")
+            for f in fuzz_res["findings"]:
+                st.info(f"Path: `{f['path']}` | Status Code: {f['status']} | Length: {f['length']}")
+            if fuzz_res.get("truncated"):
+                st.caption("Showing first 50 filtered findings.")
+        elif fuzz_res.get("skipped"):
+            st.info(f"FFUF skipped: {fuzz_res.get('reason', 'Not available')}")
+        else:
+            st.info("No distinct hidden directories found.")
+
         # 1. Nuclei Results
         web_vulns = results.get("web_vulns", {})
         st.markdown("#### 🚨 Nuclei Scan (CVEs & Misconfigurations)")

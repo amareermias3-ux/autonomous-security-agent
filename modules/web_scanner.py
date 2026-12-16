@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections import Counter
 
 
 def _find_nuclei_templates():
@@ -101,7 +102,7 @@ def run_nuclei(target_url):
 
 
 def run_directory_fuzzing(target_url):
-    """Uses ffuf to find hidden directories (e.g., /admin, /backup)."""
+    """Uses ffuf to find hidden directories and filters repeated soft-404 lengths."""
     print(f"[*] Running Directory Fuzzing (ffuf) on {target_url}...")
 
     if not shutil.which("ffuf"):
@@ -144,23 +145,35 @@ def run_directory_fuzzing(target_url):
             timeout=120,
             check=False,
         )
-        all_findings = []
+        raw_findings = []
         if os.path.exists(out_file):
             with open(out_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 for res in data.get("results", []):
-                    all_findings.append({
+                    raw_findings.append({
                         "path": res.get("input", {}).get("FUZZ", ""),
                         "status": res.get("status", 0),
                         "length": res.get("length", 0),
                     })
             os.remove(out_file)
 
+        length_counts = Counter(item["length"] for item in raw_findings)
+        soft_404_lengths = {
+            length for length, freq in length_counts.items() if freq > 5
+        }
+        filtered_findings = [
+            item for item in raw_findings if item["length"] not in soft_404_lengths
+        ]
+        filtered_out_count = len(raw_findings) - len(filtered_findings)
+
         max_items = 50
         return {
-            "findings": all_findings[:max_items],
-            "count": len(all_findings),
-            "truncated": len(all_findings) > max_items,
+            "findings": filtered_findings[:max_items],
+            "count": len(filtered_findings),
+            "raw_count": len(raw_findings),
+            "filtered_out_count": filtered_out_count,
+            "soft_404_lengths": sorted(soft_404_lengths),
+            "truncated": len(filtered_findings) > max_items,
         }
     except Exception as e:
         return {"error": str(e), "findings": [], "count": 0}
