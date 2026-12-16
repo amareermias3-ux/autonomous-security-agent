@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  lint-and-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PyYAML for config check
+        run: python3 -m pip install --upgrade pip pyyaml
+
+      - name: Compile all Python files
+        run: python3 -m compileall -q core modules main.py streamlit_app.py
+
+      - name: Validate sample config YAML
+        run: python3 -c "import yaml; yaml.safe_load(open('config/settings.yaml', encoding='utf-8'))"
