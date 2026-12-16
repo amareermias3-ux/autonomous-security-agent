@@ -1,8 +1,7 @@
 import nmap
 import yaml
 
-def run_scan(target):
-    # Load config to check if NSE is enabled
+def run_scan(target, custom_port=None):
     try:
         with open("config/settings.yaml") as f:
             cfg = yaml.safe_load(f)
@@ -15,6 +14,11 @@ def run_scan(target):
     # Base arguments
     args = '-sV -T4'
     
+    # If a specific port is given, scan ONLY that port
+    if custom_port:
+        args += f' -p {custom_port}'
+        print(f"[*] Nmap targeting specific port: {custom_port}")
+
     # Add NSE vulnerability scripts if enabled
     if enable_nse:
         print("[*] Nmap NSE (Vulnerability Scripts) enabled. This may take longer...")
@@ -22,6 +26,7 @@ def run_scan(target):
 
     nm.scan(hosts=target, arguments=args)
     
+    # ... (የቀረው ኮድ ሳይለወጥ እንደቀድሞው ይቀጥል) ...    
     result = {
         "open_ports": [], 
         "http_services": [], 

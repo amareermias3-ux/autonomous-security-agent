@@ -4,8 +4,9 @@ import logging
 import os
 import concurrent.futures
 from datetime import datetime
+from urllib.parse import urlparse
 from modules import (recon_nmap, exploit_msf, web_burp, pqc_checker, 
-                     honeypot_gen, threat_intel, domain_recon, active_exploit)
+                     honeypot_gen, threat_intel, domain_recon, active_exploit, web_scanner)
 from core import llm, reporter
 
 
@@ -95,32 +96,36 @@ class AutonomousAgent:
         )
         return llm.query(prompt, self.config_path)
 
-    def _scan_single_target(self, target_ip):
+    def _scan_single_target(self, target_ip, custom_port=None):
         """Runs the scan logic for a single IP/Domain (Used for multi-threading)"""
         self.log.info(f"Starting parallel scan for: {target_ip}")
         
         if not self._is_authorized(target_ip):
             return {"target": target_ip, "error": "Not authorized"}
 
-        res = {}
+        res = {}  # <--- ይህ መስመር ነው የጎደለህ
         print(f"[*] Scanning {target_ip}...")
         
-        # 1. Nmap
-        res["nmap"] = recon_nmap.run_scan(target_ip)
+        # 1. Nmap (Pass the custom port)
+        res["nmap"] = recon_nmap.run_scan(target_ip, custom_port=custom_port)
         
-        # 2. MSF & AI & Active Checks
+        # 2. MSF & Web Scanning & AI
         if res["nmap"].get("open_ports"):
             res["msf"] = exploit_msf.check_exploits(target_ip, res["nmap"]["open_ports"])
             
-            # --- NEW: AI Custom Script Generation ---
-            import modules.ai_hacker as ai_hacker
-            custom_ai_tests = []
-            # የመጀመሪያዎቹን 2 ፖርቶች ብቻ እንፈትሽ (ለፍጥነት)
-            for p in res["nmap"].get("open_ports", [])[:2]:
-                test_res = ai_hacker.generate_and_run_custom_test(target_ip, p['service'], p['port'], self.config_path)
-                custom_ai_tests.append(test_res)
-            res["ai_custom_tests"] = custom_ai_tests
-            # ----------------------------------------
+            # --- Web Vulnerability Scanning (Nuclei & FFUF) ---
+            if res["nmap"].get("http_services"):
+                http_port = res["nmap"]["http_services"][0]
+                scheme = "https" if http_port == 443 else "http"
+                if http_port in [80, 443]:
+                    target_url = f"{scheme}://{target_ip}"
+                else:
+                    target_url = f"{scheme}://{target_ip}:{http_port}"
+
+                print(f"[*] Starting Web Application Layer Scan on {target_url}...")
+                res["web_vulns"] = web_scanner.run_nuclei(target_url)
+                res["dir_fuzzing"] = web_scanner.run_directory_fuzzing(target_url)
+            # ---------------------------------------------------------
 
             # Active Check on Top 3 Exploits
             active_checks = []
@@ -132,10 +137,10 @@ class AutonomousAgent:
                 active_checks.append(check_res)
             res["active_checks"] = active_checks
 
-            # Threat Intel & AI Analysis (Keep this part as it is)
+            # Threat Intel
             threats = threat_intel.fetch_latest_cves(limit=3)
             res["threat_intel"] = threats
-            # ... (ቀሪው የ AI ትንተና ኮድ እንዳለ ይቀጥል) ...            
+            
             # AI Analysis & Remediation
             context = f"=== SCAN RESULTS for {target_ip} ===\n"
             for port in res["nmap"].get("open_ports", []):
@@ -150,10 +155,8 @@ class AutonomousAgent:
             combined_prompt = f"You are an AI. Provide a 2-sentence Threat Analysis and a 3-step Remediation Plan for this scan. Keep under 100 words.\n\n{context}"
             ai_response = llm.query(combined_prompt, self.config_path)
             
-            # --- የተስተካከለው የ AI መልስ ማስቀመጫ ---
             res["ai_threat_analysis"] = ai_response
             res["remediation_plan"] = ai_response
-            # --------------------------------------
         else:
             res["msf"] = {"candidates": [], "count": 0}
             res["ai_threat_analysis"] = "No open ports found."
@@ -167,11 +170,30 @@ class AutonomousAgent:
 
     def execute(self, target_input, user_intent="full_scan"):
         self.log.info("Starting scan sequence: target=" + target_input)
+        
+        custom_port = None
+
+        # --- NEW: Clean URLs and extract custom ports ---
+        if "://" in target_input:
+            parsed = urlparse(target_input)
+            if parsed.hostname:
+                target_input = parsed.hostname
+                if parsed.port:
+                    custom_port = parsed.port
+                print(f"[*] Cleaned target URL to: {target_input} (Port: {custom_port})")
+
+        # Handle IP:PORT or Domain:PORT format
+        if ":" in target_input and not self._is_ip(target_input):
+            parts = target_input.split(":")
+            if len(parts) == 2 and parts[1].isdigit():
+                target_input = parts[0]
+                custom_port = int(parts[1])
+                print(f"[*] Extracted custom port: {custom_port}")
+        # ------------------------------------------------
 
         # 1. Parse targets (Comma separated or CIDR)
         targets_to_scan = []
         
-        # If it's a domain, resolve it
         if not self._is_ip(target_input) and "/" not in target_input and "," not in target_input:
             print(f"[*] Resolving domain: {target_input}")
             resolved = domain_recon.resolve_domain(target_input)
@@ -179,17 +201,16 @@ class AutonomousAgent:
                 return {"error": f"Could not resolve {target_input}"}
             targets_to_scan = [resolved]
         elif "/" in target_input:
-            print(f"[*] CIDR range detected: {target_input}. Nmap will handle the expansion.")
+            print(f"[*] CIDR range detected: {target_input}.")
             targets_to_scan = [target_input]
         else:
-            # Single IP or comma-separated IPs
             targets_to_scan = [ip.strip() for ip in target_input.split(",") if ip.strip()]
 
         all_results = {}
         
-        # If it's a single target, run normally
         if len(targets_to_scan) == 1:
-            single_res = self._scan_single_target(targets_to_scan[0])
+            # Pass the custom port to the single scan function
+            single_res = self._scan_single_target(targets_to_scan[0], custom_port=custom_port)
             if "error" in single_res:
                 return single_res
             return single_res["data"]
