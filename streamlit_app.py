@@ -92,6 +92,30 @@ if st.sidebar.button("Logout", key="logout_btn"):
     st.session_state.authenticated = False
     st.rerun()
 
+import ipaddress
+import re
+
+def _validate_target(raw_target: str):
+    val = raw_target.strip()
+    if not val:
+        return False, "Enter a target IP, domain, or CIDR."
+    try:
+        ipaddress.ip_address(val)
+        return True, ""
+    except ValueError:
+        pass
+    try:
+        net = ipaddress.ip_network(val, strict=False)
+        if net.version == 4 and net.prefixlen < 24:
+            return False, "For safe self-assessment, use a /24 or smaller IPv4 CIDR (or a single IP/domain)."
+        return True, ""
+    except ValueError:
+        pass
+    domain_pattern = r"^(?=.{1,253}$)(?!-)[A-Za-z0-9-]{1,63}(?<!-)(\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*\.?$"
+    if re.match(domain_pattern, val) and ("." in val or val.lower() == "localhost"):
+        return True, ""
+    return False, "Invalid target format. Enter a valid IP, domain (e.g., example.com), or CIDR (e.g., 192.168.1.0/24)."
+
 with st.sidebar.form("scan_form"):
     target = st.text_input("Target (IP, Domain, or CIDR)", "192.168.8.1")
     intent = st.selectbox("Intent", ["full_scan", "deploy_honeypot"])
@@ -99,10 +123,11 @@ with st.sidebar.form("scan_form"):
     submitted = st.form_submit_button("🚀 Start Scan", type="primary")
 
 if submitted:
-    if not target:
-        st.sidebar.error("Enter a target")
+    valid_target, target_err = _validate_target(target)
+    if not valid_target:
+        st.sidebar.error(target_err)
     else:
-        st.session_state["scan_target"] = target
+        st.session_state["scan_target"] = target.strip()
         st.session_state["scan_intent"] = intent
         st.session_state["scan_llm"] = use_llm
         # Clear previous results
