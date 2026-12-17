@@ -395,15 +395,22 @@ if "scan_result" in st.session_state:
             if not is_safe:
                 st.error(f"🚨 **BLOCKED:** {reason}. The AI generated a destructive command.")
             else:
+                dry_run = st.checkbox("🧪 Dry-run check first (preview command without applying changes)", value=True)
+                confirm_auth = st.checkbox("I confirm this target is authorized and I understand this change may affect the system.")
                 if st.button("⚡ Confirm & Execute Fix", type="primary"):
-                    if not ssh_pass:
-                        st.error("Please enter SSH password.")
+                    if not ssh_user.strip() or not ssh_pass:
+                        st.error("Please enter both SSH username and SSH password.")
+                    elif not confirm_auth:
+                        st.warning("Please confirm target authorization before executing.")
+                    elif dry_run:
+                        st.info("🧪 Dry-run mode enabled: no changes were executed on the remote host.")
+                        st.code(f"ssh {ssh_user.strip()}@{st.session_state['scan_target']} -- {st.session_state['generated_fix']}", language="bash")
                     else:
                         with st.spinner("Applying fix via SSH..."):
                             success, output, error = auto_fix.execute_ssh_command(
-                                st.session_state["scan_target"], 
-                                ssh_user, 
-                                ssh_pass, 
+                                st.session_state["scan_target"],
+                                ssh_user.strip(),
+                                ssh_pass,
                                 st.session_state["generated_fix"]
                             )
                             if success:
