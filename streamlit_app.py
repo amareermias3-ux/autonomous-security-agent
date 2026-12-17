@@ -527,11 +527,22 @@ if "scan_result" in st.session_state:
                 with st.chat_message("assistant"):
                     with st.spinner("AI is thinking..."):
                         from core import llm
-                        # የስካኑን ውጤት እንደ ኮንቴክስት አካትተን እንላክ
-                        scan_context = str(results.get("ai_threat_analysis", ""))
-                        full_prompt = f"Context: {scan_context}\n\nUser Question: {prompt}\n\nAI Answer:"
-
-                        response = llm.query(full_prompt)
+                        clean_q = prompt.strip().lower()
+                        if clean_q in {"hi", "hello", "hey", "ሰላም", "selam"}:
+                            response = (
+                                "Hello! I am your defensive cybersecurity assistant. "
+                                "Ask me about your scan findings, patching/remediation steps, or general security concepts."
+                            )
+                        else:
+                            scan_context = str(results.get("ai_threat_analysis", ""))[:600]
+                            full_prompt = (
+                                "You are a helpful defensive cybersecurity assistant providing safe, "
+                                "educational, and remediation-focused guidance.\n"
+                                f"Scan summary context: {scan_context}\n\n"
+                                f"User Question: {prompt}\n\n"
+                                "Answer clearly and concisely:"
+                            )
+                            response = llm.query(full_prompt)
                         st.markdown(response)
 
                 # የ AI መልስን አስቀምጥ
