@@ -267,7 +267,6 @@ class AutonomousAgent:
         from modules import pdf_reporter
         try:
             path_pdf = pdf_reporter.generate_pdf(results, target)
-            print(f"[✓] PDF Report saved to: {path_pdf}")
         except Exception as e:
             print(f"[!] Failed to generate PDF: {e}")
 
