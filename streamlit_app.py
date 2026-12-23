@@ -613,6 +613,29 @@ else:
             except Exception:
                 st.caption("(could not read)")
         with col2:
-            html_file = r.replace(".json", ".html")
-            if os.path.exists(html_file):
-                st.write("🌐 HTML available")
+            base = r[:-5]  # strip .json
+            html_path = base + ".html"
+            pdf_path = base + ".pdf"
+            st.download_button(
+                "JSON",
+                data=open(r, "rb").read(),
+                file_name=os.path.basename(r),
+                mime="application/json",
+                key=f"dl_json_{os.path.basename(r)}",
+            )
+            if os.path.exists(html_path):
+                st.download_button(
+                    "HTML",
+                    data=open(html_path, "rb").read(),
+                    file_name=os.path.basename(html_path),
+                    mime="text/html",
+                    key=f"dl_html_{os.path.basename(html_path)}",
+                )
+            if os.path.exists(pdf_path):
+                st.download_button(
+                    "PDF",
+                    data=open(pdf_path, "rb").read(),
+                    file_name=os.path.basename(pdf_path),
+                    mime="application/pdf",
+                    key=f"dl_pdf_{os.path.basename(pdf_path)}",
+                )
