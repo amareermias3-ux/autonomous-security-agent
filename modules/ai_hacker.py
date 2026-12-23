@@ -2,6 +2,51 @@ import os
 import py_compile
 import subprocess
 from core import llm
+import ast
+
+BLOCKED_CALLS = {
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "input",
+    "breakpoint",
+}
+BLOCKED_ATTR_PREFIXES = (
+    "os.system",
+    "os.popen",
+    "os.spawn",
+    "os.exec",
+    "subprocess.",
+    "shutil.rmtree",
+    "pty.spawn",
+)
+
+
+def _check_script_safety(code: str):
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return False, f"AST parse error: {exc}"
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in BLOCKED_CALLS:
+                return False, f"Blocked call: {node.func.id}"
+            if isinstance(node.func, ast.Attribute):
+                parts = []
+                cur = node.func
+                while isinstance(cur, ast.Attribute):
+                    parts.append(cur.attr)
+                    cur = cur.value
+                if isinstance(cur, ast.Name):
+                    parts.append(cur.id)
+                full_name = ".".join(reversed(parts))
+                if full_name.startswith(BLOCKED_ATTR_PREFIXES):
+                    return False, f"Blocked attribute call: {full_name}"
+    return True, "OK"
+
+
 from modules import rag_memory
 
 
@@ -65,6 +110,15 @@ Context:
             "service": service_name,
             "script_path": script_path,
             "output": f"Syntax validation failed (skipped execution): {e}",
+        }
+
+    safe, reason = _check_script_safety(script_code)
+    if not safe:
+        return {
+            "port": port,
+            "service": service_name,
+            "script_path": script_path,
+            "output": f"Static safety check blocked execution ({reason}).",
         }
 
     try:
