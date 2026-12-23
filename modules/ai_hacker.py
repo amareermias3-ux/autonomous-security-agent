@@ -118,6 +118,8 @@ Context:
             "port": port,
             "service": service_name,
             "script_path": script_path,
+            "safety_status": "BLOCKED",
+            "safety_reason": reason,
             "output": f"Static safety check blocked execution ({reason}).",
         }
 
@@ -134,6 +136,8 @@ Context:
             "port": port,
             "service": service_name,
             "script_path": script_path,
+            "safety_status": "PASS",
+            "safety_reason": reason,
             "output": output,
         }
     except subprocess.TimeoutExpired:

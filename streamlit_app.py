@@ -605,10 +605,26 @@ else:
                 with open(r) as f:
                     data = json.load(f)
                 s = data.get("summary", {})
+                ai_checks = data.get("ai_custom_checks") or data.get("custom_checks") or []
+                blocked_count = sum(
+                    1 for c in ai_checks
+                    if isinstance(c, dict) and (
+                        c.get("safety_status") == "BLOCKED"
+                        or "blocked" in str(c.get("output", "")).lower()
+                    )
+                )
+                passed_count = sum(
+                    1 for c in ai_checks
+                    if isinstance(c, dict) and c.get("safety_status") == "PASS"
+                )
+                badge_txt = ""
+                if ai_checks:
+                    badge_txt = f" · AI Checks: PASS {passed_count} / BLOCKED {blocked_count}"
                 st.caption(
                     "Hosts: " + str(s.get("hosts", 0))
                     + " · Ports: " + str(s.get("open_ports", 0))
                     + " · Exploits: " + str(s.get("exploit_candidates", 0))
+                    + badge_txt
                 )
             except Exception:
                 st.caption("(could not read)")
