@@ -26,4 +26,7 @@ RUN chmod +x start.sh
 EXPOSE 8501
 EXPOSE 55553
 
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8501/_stcore/health || exit 1
+
 CMD ["./start.sh"]
