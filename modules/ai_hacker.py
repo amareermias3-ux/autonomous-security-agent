@@ -50,6 +50,20 @@ def _check_script_safety(code: str):
         while isinstance(cur, ast.Attribute):
             parts.append(cur.attr)
             cur = cur.value
+        if (
+            isinstance(cur, ast.Subscript)
+            and isinstance(cur.value, ast.Attribute)
+            and cur.value.attr == "modules"
+            and isinstance(cur.value.value, ast.Name)
+            and module_aliases.get(cur.value.value.id, cur.value.value.id) == "sys"
+        ):
+            mod_name = None
+            if isinstance(cur.slice, ast.Constant) and isinstance(cur.slice.value, str):
+                mod_name = cur.slice.value
+            if mod_name:
+                parts.append(mod_name)
+                return ".".join(reversed(parts))
+            return "sys.modules." + ".".join(reversed(parts))
         if isinstance(cur, ast.Name):
             root = module_aliases.get(cur.id, cur.id)
             parts.append(root)
