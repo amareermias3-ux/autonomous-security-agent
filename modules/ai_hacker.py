@@ -126,7 +126,7 @@ def _check_script_safety(code: str):
         if (
             isinstance(sub_node.value, ast.Call)
             and isinstance(sub_node.value.func, ast.Name)
-            and sub_node.value.func.id == "globals"
+            and sub_node.value.func.id in {"globals", "locals"}
             and not sub_node.value.args
         ):
             return key
@@ -157,12 +157,22 @@ def _check_script_safety(code: str):
             isinstance(base, ast.Subscript)
             and isinstance(base.value, ast.Call)
             and isinstance(base.value.func, ast.Name)
-            and base.value.func.id == "globals"
+            and base.value.func.id in {"globals", "locals"}
             and not base.value.args
             and isinstance(base.slice, ast.Constant)
             and base.slice.value == "__builtins__"
         ):
             return attr_name
+        return None
+
+    def _check_loader_call(call_node):
+        if not isinstance(call_node.func, ast.Attribute):
+            return None
+        root = _resolve_attr(call_node.func)
+        if root.startswith("__loader__."):
+            mod_name = _extract_module_arg(call_node)
+            if _is_blocked_module(mod_name):
+                return mod_name
         return None
 
     for node in ast.walk(tree):
@@ -180,6 +190,12 @@ def _check_script_safety(code: str):
                         if isinstance(target, ast.Name):
                             dynamic_module_aliases[target.id] = mod_name
                     return False, f"Blocked importlib.import_module: {mod_name}"
+            loader_mod = _check_loader_call(call)
+            if loader_mod:
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        dynamic_module_aliases[target.id] = loader_mod
+                return False, f"Blocked __loader__ module load: {loader_mod}"
             getattr_target = _resolve_getattr_target(call)
             if getattr_target and (
                 getattr_target.startswith(BLOCKED_ATTR_PREFIXES)
@@ -194,7 +210,7 @@ def _check_script_safety(code: str):
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         callable_aliases[target.id] = builtin_key
-                return False, f"Blocked __builtins__/globals call: {builtin_key}"
+                return False, f"Blocked __builtins__/globals/locals call: {builtin_key}"
             vars_target = _resolve_vars_subscript(call.func)
             if vars_target and (
                 vars_target in BLOCKED_CALLS
@@ -204,10 +220,14 @@ def _check_script_safety(code: str):
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         callable_aliases[target.id] = vars_target
-                return False, f"Blocked vars/globals call: {vars_target}"
+                return False, f"Blocked vars/globals/locals call: {vars_target}"
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
+            loader_mod = _check_loader_call(node)
+            if loader_mod:
+                return False, f"Blocked __loader__ module load: {loader_mod}"
+
             getattr_target = _resolve_getattr_target(node)
             if getattr_target and (
                 getattr_target.startswith(BLOCKED_ATTR_PREFIXES)
@@ -217,7 +237,7 @@ def _check_script_safety(code: str):
 
             builtin_key = _resolve_builtins_subscript(node.func)
             if builtin_key and builtin_key in BLOCKED_CALLS:
-                return False, f"Blocked __builtins__/globals call: {builtin_key}"
+                return False, f"Blocked __builtins__/globals/locals call: {builtin_key}"
 
             vars_target = _resolve_vars_subscript(node.func)
             if vars_target and (
@@ -225,7 +245,7 @@ def _check_script_safety(code: str):
                 or vars_target.startswith(BLOCKED_ATTR_PREFIXES)
                 or _is_blocked_module(vars_target)
             ):
-                return False, f"Blocked vars/globals call: {vars_target}"
+                return False, f"Blocked vars/globals/locals call: {vars_target}"
 
             if isinstance(node.func, ast.Name):
                 alias_target = callable_aliases.get(node.func.id)
