@@ -1,7 +1,11 @@
-import ast
 import ipaddress
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+from modules import threat_intel
 from modules.ai_hacker import _check_script_safety
 
 
@@ -16,6 +20,22 @@ def _valid_target(target: str) -> bool:
         return True
     except ValueError:
         return "." in t and " " not in t
+
+
+def _collect_report_bundles(output_dir: Path):
+    bundles = []
+    for json_path in sorted(output_dir.glob("report_*.json"), reverse=True)[:10]:
+        base = str(json_path)[:-5]
+        html_path = Path(base + ".html")
+        pdf_path = Path(base + ".pdf")
+        bundles.append(
+            {
+                "json": json_path,
+                "html": html_path if html_path.exists() else None,
+                "pdf": pdf_path if pdf_path.exists() else None,
+            }
+        )
+    return bundles
 
 
 class GuardrailTests(unittest.TestCase):
@@ -34,6 +54,53 @@ class GuardrailTests(unittest.TestCase):
         self.assertTrue(_valid_target("192.168.8.0/24"))
         self.assertFalse(_valid_target("10.0.0.0/16"))
         self.assertTrue(_valid_target("example.internal"))
+
+    def test_threat_intel_falls_back_to_cache_on_network_error(self):
+        cached = [{"id": "CVE-2026-0001", "summary": "Cached advisory", "cvss": 7.5}]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_path = Path(tmpdir) / "threat_cache.json"
+            cache_path.write_text(json.dumps(cached), encoding="utf-8")
+
+            with (
+                patch.object(threat_intel, "CACHE_FILE", str(cache_path)),
+                patch("modules.threat_intel.requests.get", side_effect=ConnectionError("offline")),
+            ):
+                result = threat_intel.fetch_latest_cves(limit=5, retries=1, timeout=(1, 1))
+
+        self.assertEqual(result, cached)
+
+    def test_threat_intel_returns_offline_sentinel_without_cache(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_cache = Path(tmpdir) / "missing_cache.json"
+            with (
+                patch.object(threat_intel, "CACHE_FILE", str(missing_cache)),
+                patch("modules.threat_intel.requests.get", side_effect=TimeoutError("timed out")),
+            ):
+                result = threat_intel.fetch_latest_cves(limit=5, retries=0, timeout=(1, 1))
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["id"], "Offline")
+
+    def test_report_file_lookup_pairs_json_html_and_pdf(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_dir = Path(tmpdir)
+            json_a = out_dir / "report_192_168_8_1_20261223_141335.json"
+            html_a = out_dir / "report_192_168_8_1_20261223_141335.html"
+            json_b = out_dir / "report_192_168_8_2_20261223_140000.json"
+            pdf_b = out_dir / "report_192_168_8_2_20261223_140000.pdf"
+            (out_dir / "notes.txt").write_text("ignore", encoding="utf-8")
+
+            for p in (json_a, html_a, json_b, pdf_b):
+                p.write_text("ok", encoding="utf-8")
+
+            bundles = _collect_report_bundles(out_dir)
+
+        by_name = {b["json"].name: b for b in bundles}
+        self.assertEqual(len(by_name), 2)
+        self.assertEqual(by_name[json_a.name]["html"].name, html_a.name)
+        self.assertIsNone(by_name[json_a.name]["pdf"])
+        self.assertIsNone(by_name[json_b.name]["html"])
+        self.assertEqual(by_name[json_b.name]["pdf"].name, pdf_b.name)
 
 
 if __name__ == "__main__":
