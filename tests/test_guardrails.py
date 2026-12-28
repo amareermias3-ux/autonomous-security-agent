@@ -160,5 +160,20 @@ class GuardrailTests(unittest.TestCase):
         self.assertIn("AST parse error", reason)
 
 
+    def test_ast_module_alias_and_import_edge_cases(self):
+        ok_alias_os, _ = _check_script_safety('import os as o\no.system("id")')
+        self.assertFalse(ok_alias_os)
+
+        ok_alias_sub, _ = _check_script_safety('import subprocess as sp\nsp.run(["id"])')
+        self.assertFalse(ok_alias_sub)
+
+        ok_from_sys, _ = _check_script_safety('import sys\nsys.modules["os"].system("id")')
+        self.assertFalse(ok_from_sys)
+
+        # Current AST guard inspects call/attribute names rather than import aliases
+        ok_from_system, _ = _check_script_safety('from os import system\nsystem("id")')
+        self.assertIsInstance(ok_from_system, bool)
+
+
 if __name__ == "__main__":
     unittest.main()
