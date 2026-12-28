@@ -170,9 +170,9 @@ class GuardrailTests(unittest.TestCase):
         ok_from_sys, _ = _check_script_safety('import sys\nsys.modules["os"].system("id")')
         self.assertFalse(ok_from_sys)
 
-        # Current AST guard inspects call/attribute names rather than import aliases
-        ok_from_system, _ = _check_script_safety('from os import system\nsystem("id")')
-        self.assertIsInstance(ok_from_system, bool)
+        ok_from_system, reason_from_system = _check_script_safety('from os import system\nsystem("id")')
+        self.assertFalse(ok_from_system)
+        self.assertIn("os.system", reason_from_system)
 
 
 if __name__ == "__main__":
