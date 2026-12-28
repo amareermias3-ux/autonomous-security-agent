@@ -118,10 +118,51 @@ def _check_script_safety(code: str):
     def _resolve_builtins_subscript(sub_node):
         if not isinstance(sub_node, ast.Subscript):
             return None
-        if not (isinstance(sub_node.value, ast.Name) and sub_node.value.id == "__builtins__"):
+        if not (isinstance(sub_node.slice, ast.Constant) and isinstance(sub_node.slice.value, str)):
             return None
-        if isinstance(sub_node.slice, ast.Constant) and isinstance(sub_node.slice.value, str):
-            return sub_node.slice.value
+        key = sub_node.slice.value
+        if isinstance(sub_node.value, ast.Name) and sub_node.value.id == "__builtins__":
+            return key
+        if (
+            isinstance(sub_node.value, ast.Call)
+            and isinstance(sub_node.value.func, ast.Name)
+            and sub_node.value.func.id == "globals"
+            and not sub_node.value.args
+        ):
+            return key
+        return None
+
+    def _resolve_vars_subscript(sub_node):
+        if not isinstance(sub_node, ast.Subscript):
+            return None
+        if not (isinstance(sub_node.slice, ast.Constant) and isinstance(sub_node.slice.value, str)):
+            return None
+        attr_name = sub_node.slice.value
+        base = sub_node.value
+        if (
+            isinstance(base, ast.Call)
+            and isinstance(base.func, ast.Name)
+            and base.func.id == "vars"
+            and len(base.args) == 1
+        ):
+            obj_node = base.args[0]
+            if isinstance(obj_node, ast.Name):
+                if obj_node.id in dynamic_module_aliases:
+                    return f"{dynamic_module_aliases[obj_node.id]}.{attr_name}"
+                root = module_aliases.get(obj_node.id, obj_node.id)
+                return f"{root}.{attr_name}"
+            if isinstance(obj_node, ast.Attribute):
+                return f"{_resolve_attr(obj_node)}.{attr_name}"
+        if (
+            isinstance(base, ast.Subscript)
+            and isinstance(base.value, ast.Call)
+            and isinstance(base.value.func, ast.Name)
+            and base.value.func.id == "globals"
+            and not base.value.args
+            and isinstance(base.slice, ast.Constant)
+            and base.slice.value == "__builtins__"
+        ):
+            return attr_name
         return None
 
     for node in ast.walk(tree):
@@ -153,7 +194,17 @@ def _check_script_safety(code: str):
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         callable_aliases[target.id] = builtin_key
-                return False, f"Blocked __builtins__ call: {builtin_key}"
+                return False, f"Blocked __builtins__/globals call: {builtin_key}"
+            vars_target = _resolve_vars_subscript(call.func)
+            if vars_target and (
+                vars_target in BLOCKED_CALLS
+                or vars_target.startswith(BLOCKED_ATTR_PREFIXES)
+                or _is_blocked_module(vars_target)
+            ):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        callable_aliases[target.id] = vars_target
+                return False, f"Blocked vars/globals call: {vars_target}"
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
@@ -166,7 +217,15 @@ def _check_script_safety(code: str):
 
             builtin_key = _resolve_builtins_subscript(node.func)
             if builtin_key and builtin_key in BLOCKED_CALLS:
-                return False, f"Blocked __builtins__ call: {builtin_key}"
+                return False, f"Blocked __builtins__/globals call: {builtin_key}"
+
+            vars_target = _resolve_vars_subscript(node.func)
+            if vars_target and (
+                vars_target in BLOCKED_CALLS
+                or vars_target.startswith(BLOCKED_ATTR_PREFIXES)
+                or _is_blocked_module(vars_target)
+            ):
+                return False, f"Blocked vars/globals call: {vars_target}"
 
             if isinstance(node.func, ast.Name):
                 alias_target = callable_aliases.get(node.func.id)
