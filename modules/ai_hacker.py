@@ -70,6 +70,47 @@ def _check_script_safety(code: str):
             return ".".join(reversed(parts))
         return ".".join(reversed(parts))
 
+    dynamic_module_aliases = {}
+    blocked_roots = tuple(
+        prefix.split(".")[0] for prefix in BLOCKED_ATTR_PREFIXES if prefix
+    )
+
+    def _extract_module_arg(call_node):
+        if call_node.args:
+            arg0 = call_node.args[0]
+            if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+                return arg0.value
+        for kw in call_node.keywords:
+            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                return kw.value.value
+        return None
+
+    def _is_blocked_module(mod_name):
+        if not mod_name:
+            return False
+        root = mod_name.split(".")[0]
+        return (
+            mod_name in blocked_from_targets
+            or root in blocked_roots
+            or any(mod_name.startswith(prefix) for prefix in BLOCKED_ATTR_PREFIXES)
+        )
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            call = node.value
+            call_target = None
+            if isinstance(call.func, ast.Attribute):
+                call_target = _resolve_attr(call.func)
+            elif isinstance(call.func, ast.Name):
+                call_target = from_aliases.get(call.func.id, call.func.id)
+            if call_target == "importlib.import_module":
+                mod_name = _extract_module_arg(call)
+                if _is_blocked_module(mod_name):
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            dynamic_module_aliases[target.id] = mod_name
+                    return False, f"Blocked importlib.import_module: {mod_name}"
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name):
@@ -79,7 +120,16 @@ def _check_script_safety(code: str):
                 if resolved_name.startswith(BLOCKED_ATTR_PREFIXES):
                     return False, f"Blocked call: {resolved_name}"
             elif isinstance(node.func, ast.Attribute):
+                if isinstance(node.func.value, ast.Name) and node.func.value.id in dynamic_module_aliases:
+                    bound_mod = dynamic_module_aliases[node.func.value.id]
+                    full_name = f"{bound_mod}.{node.func.attr}"
+                    if full_name.startswith(BLOCKED_ATTR_PREFIXES) or _is_blocked_module(bound_mod):
+                        return False, f"Blocked attribute call: {full_name}"
                 full_name = _resolve_attr(node.func)
+                if full_name == "importlib.import_module":
+                    mod_name = _extract_module_arg(node)
+                    if _is_blocked_module(mod_name):
+                        return False, f"Blocked importlib.import_module: {mod_name}"
                 if full_name.startswith(BLOCKED_ATTR_PREFIXES):
                     return False, f"Blocked attribute call: {full_name}"
     return True, "OK"
