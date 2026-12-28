@@ -26,3 +26,6 @@ jobs:
 
       - name: Validate sample config YAML
         run: python3 -c "import yaml; yaml.safe_load(open('config/settings.yaml', encoding='utf-8'))"
+
+      - name: Run guardrail unit tests
+        run: python3 -m unittest discover -s tests -v
