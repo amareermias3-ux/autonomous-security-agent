@@ -155,8 +155,7 @@ class GuardrailTests(unittest.TestCase):
         self.assertIn("subprocess.run", reason_sub)
 
     def test_ast_rejects_syntax_error_script(self):
-        ok, reason = _check_script_safety("def broken(:
-    pass")
+        ok, reason = _check_script_safety("def broken(:\n    pass")
         self.assertFalse(ok)
         self.assertIn("AST parse error", reason)
 
