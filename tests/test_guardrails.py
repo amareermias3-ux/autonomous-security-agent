@@ -183,8 +183,14 @@ class GuardrailTests(unittest.TestCase):
         ok_importlib, reason_importlib = _check_script_safety(
             'import importlib\nmod = importlib.import_module("os")\nmod.system("id")'
         )
-        self.assertIsInstance(ok_importlib, bool)
-        self.assertIsInstance(reason_importlib, str)
+        self.assertFalse(ok_importlib)
+        self.assertIn("os", reason_importlib)
+
+        ok_importlib_alias, reason_importlib_alias = _check_script_safety(
+            'import importlib as il\nil.import_module("subprocess")'
+        )
+        self.assertFalse(ok_importlib_alias)
+        self.assertIn("subprocess", reason_importlib_alias)
 
 
 if __name__ == "__main__":
