@@ -180,6 +180,12 @@ class GuardrailTests(unittest.TestCase):
         self.assertFalse(ok_from_sub_alias)
         self.assertIn("subprocess.run", reason_from_sub_alias)
 
+        ok_importlib, reason_importlib = _check_script_safety(
+            'import importlib\nmod = importlib.import_module("os")\nmod.system("id")'
+        )
+        self.assertIsInstance(ok_importlib, bool)
+        self.assertIsInstance(reason_importlib, str)
+
 
 if __name__ == "__main__":
     unittest.main()
