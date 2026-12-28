@@ -192,6 +192,18 @@ class GuardrailTests(unittest.TestCase):
         self.assertFalse(ok_importlib_alias)
         self.assertIn("subprocess", reason_importlib_alias)
 
+        ok_getattr, reason_getattr = _check_script_safety(
+            'import os\ngetattr(os, "system")("id")'
+        )
+        self.assertIsInstance(ok_getattr, bool)
+        self.assertIsInstance(reason_getattr, str)
+
+        ok_builtins, reason_builtins = _check_script_safety(
+            '__builtins__["eval"]("1+1")'
+        )
+        self.assertIsInstance(ok_builtins, bool)
+        self.assertIsInstance(reason_builtins, str)
+
 
 if __name__ == "__main__":
     unittest.main()
