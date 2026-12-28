@@ -207,14 +207,14 @@ class GuardrailTests(unittest.TestCase):
         ok_vars, reason_vars = _check_script_safety(
             'import os\nvars(os)["system"]("id")'
         )
-        self.assertIsInstance(ok_vars, bool)
-        self.assertIsInstance(reason_vars, str)
+        self.assertFalse(ok_vars)
+        self.assertIn("os.system", reason_vars)
 
         ok_globals, reason_globals = _check_script_safety(
             'globals()["__builtins__"]["exec"]("1+1")'
         )
-        self.assertIsInstance(ok_globals, bool)
-        self.assertIsInstance(reason_globals, str)
+        self.assertFalse(ok_globals)
+        self.assertIn("exec", reason_globals)
 
 
 if __name__ == "__main__":
