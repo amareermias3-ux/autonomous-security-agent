@@ -195,14 +195,14 @@ class GuardrailTests(unittest.TestCase):
         ok_getattr, reason_getattr = _check_script_safety(
             'import os\ngetattr(os, "system")("id")'
         )
-        self.assertIsInstance(ok_getattr, bool)
-        self.assertIsInstance(reason_getattr, str)
+        self.assertFalse(ok_getattr)
+        self.assertIn("os.system", reason_getattr)
 
         ok_builtins, reason_builtins = _check_script_safety(
             '__builtins__["eval"]("1+1")'
         )
-        self.assertIsInstance(ok_builtins, bool)
-        self.assertIsInstance(reason_builtins, str)
+        self.assertFalse(ok_builtins)
+        self.assertIn("eval", reason_builtins)
 
 
 if __name__ == "__main__":
