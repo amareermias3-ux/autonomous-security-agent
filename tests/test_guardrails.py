@@ -219,14 +219,14 @@ class GuardrailTests(unittest.TestCase):
         ok_locals, reason_locals = _check_script_safety(
             'locals()["__builtins__"]["eval"]("1+1")'
         )
-        self.assertIsInstance(ok_locals, bool)
-        self.assertIsInstance(reason_locals, str)
+        self.assertFalse(ok_locals)
+        self.assertIn("eval", reason_locals)
 
         ok_loader, reason_loader = _check_script_safety(
             '__loader__.load_module("os")'
         )
-        self.assertIsInstance(ok_loader, bool)
-        self.assertIsInstance(reason_loader, str)
+        self.assertFalse(ok_loader)
+        self.assertIn("os", reason_loader)
 
 
 if __name__ == "__main__":
