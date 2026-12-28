@@ -174,6 +174,12 @@ class GuardrailTests(unittest.TestCase):
         self.assertFalse(ok_from_system)
         self.assertIn("os.system", reason_from_system)
 
+        ok_from_sub_alias, reason_from_sub_alias = _check_script_safety(
+            'from subprocess import run as r\nr(["id"])'
+        )
+        self.assertFalse(ok_from_sub_alias)
+        self.assertIn("subprocess.run", reason_from_sub_alias)
+
 
 if __name__ == "__main__":
     unittest.main()
