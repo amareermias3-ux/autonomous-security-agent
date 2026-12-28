@@ -145,5 +145,21 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(store_mock.call_count, 2)
 
 
+    def test_ast_blocks_dunder_import_and_subprocess_run(self):
+        ok_import, reason_import = _check_script_safety('__import__("os").system("id")')
+        self.assertFalse(ok_import)
+        self.assertIn("__import__", reason_import)
+
+        ok_sub, reason_sub = _check_script_safety('import subprocess\nsubprocess.run(["id"])')
+        self.assertFalse(ok_sub)
+        self.assertIn("subprocess.run", reason_sub)
+
+    def test_ast_rejects_syntax_error_script(self):
+        ok, reason = _check_script_safety("def broken(:
+    pass")
+        self.assertFalse(ok)
+        self.assertIn("AST parse error", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
