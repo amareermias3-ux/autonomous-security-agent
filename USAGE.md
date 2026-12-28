@@ -31,3 +31,12 @@ Then open [http://127.0.0.1:8501](http://127.0.0.1:8501) in your browser.
 ## 6. Reports & CI
 - Reports are written to output/ (JSON, HTML, PDF) and listed under Previous Reports.
 - GitHub Actions CI (.github/workflows/ci.yml) checks Python syntax and sample YAML config on pushes and PRs.
+
+## AST Guardrail & Indirection Coverage
+
+`_check_script_safety` in `modules/ai_hacker.py` enforces static AST checks before custom scripts execute:
+
+- **Direct & dunder calls:** Blocks restricted calls (`eval`, `exec`, `__import__`, etc.) and unsafe attribute chains (`os.system`, `subprocess.run`, etc.).
+- **Import & symbol aliases:** Tracks `import ... as ...` module aliases and `from ... import ...` bindings (including `from os import system` and `from subprocess import run as r`).
+- **Module indirection:** Resolves `sys.modules["<mod>"]` subscripts, `importlib.import_module` calls on restricted modules (including aliased `importlib` imports), and `__loader__` module-loading calls.
+- **Dynamic attribute & scope lookups:** Resolves `getattr(mod, "attr")`, `vars(mod)["attr"]`, `__builtins__["..."]`, `globals()["__builtins__"]["..."]`, and `locals()["__builtins__"]["..."]`, plus assigned aliases.
