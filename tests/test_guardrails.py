@@ -103,5 +103,47 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(by_name[json_b.name]["pdf"].name, pdf_b.name)
 
 
+    def test_threat_intel_parses_live_response_and_updates_cache(self):
+        payload = [
+            {
+                "id": "CVE-2026-9999",
+                "summary": "Example remote issue",
+                "cvss3": {"baseScore": 8.8},
+            },
+            {
+                "id": "CVE-2026-9998",
+                "description": "Legacy CVSS item",
+                "cvss": 5.3,
+            },
+        ]
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return payload
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_path = Path(tmpdir) / "threat_cache.json"
+            with (
+                patch.object(threat_intel, "CACHE_FILE", str(cache_path)),
+                patch("modules.threat_intel.requests.get", return_value=FakeResponse()),
+                patch("modules.threat_intel.rag_memory.store_threat") as store_mock,
+            ):
+                result = threat_intel.fetch_latest_cves(limit=2, retries=0, timeout=(1, 1))
+
+            self.assertTrue(cache_path.exists())
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(len(result), 2)
+        self.assertEqual(result[0]["cvss"], 8.8)
+        self.assertEqual(result[1]["cvss"], 5.3)
+        self.assertEqual(cached, result)
+        self.assertEqual(store_mock.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
