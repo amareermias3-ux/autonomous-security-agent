@@ -71,6 +71,7 @@ def _check_script_safety(code: str):
         return ".".join(reversed(parts))
 
     dynamic_module_aliases = {}
+    callable_aliases = {}
     blocked_roots = tuple(
         prefix.split(".")[0] for prefix in BLOCKED_ATTR_PREFIXES if prefix
     )
@@ -95,46 +96,33 @@ def _check_script_safety(code: str):
             or any(mod_name.startswith(prefix) for prefix in BLOCKED_ATTR_PREFIXES)
         )
 
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-            call = node.value
-            call_target = None
-            if isinstance(call.func, ast.Attribute):
-                call_target = _resolve_attr(call.func)
-            elif isinstance(call.func, ast.Name):
-                call_target = from_aliases.get(call.func.id, call.func.id)
-            if call_target == "importlib.import_module":
-                mod_name = _extract_module_arg(call)
-                if _is_blocked_module(mod_name):
-                    for target in node.targets:
-                        if isinstance(target, ast.Name):
-                            dynamic_module_aliases[target.id] = mod_name
-                    return False, f"Blocked importlib.import_module: {mod_name}"
-
-    dynamic_module_aliases = {}
-    blocked_roots = tuple(
-        prefix.split(".")[0] for prefix in BLOCKED_ATTR_PREFIXES if prefix
-    )
-
-    def _extract_module_arg(call_node):
-        if call_node.args:
-            arg0 = call_node.args[0]
-            if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
-                return arg0.value
-        for kw in call_node.keywords:
-            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                return kw.value.value
+    def _resolve_getattr_target(call_node):
+        if not isinstance(call_node.func, ast.Name) or call_node.func.id != "getattr":
+            return None
+        if len(call_node.args) < 2:
+            return None
+        obj_node, attr_node = call_node.args[0], call_node.args[1]
+        if not (isinstance(attr_node, ast.Constant) and isinstance(attr_node.value, str)):
+            return None
+        attr_name = attr_node.value
+        if isinstance(obj_node, ast.Name):
+            if obj_node.id in dynamic_module_aliases:
+                return f"{dynamic_module_aliases[obj_node.id]}.{attr_name}"
+            root = module_aliases.get(obj_node.id, obj_node.id)
+            return f"{root}.{attr_name}"
+        if isinstance(obj_node, ast.Attribute):
+            resolved_obj = _resolve_attr(obj_node)
+            return f"{resolved_obj}.{attr_name}"
         return None
 
-    def _is_blocked_module(mod_name):
-        if not mod_name:
-            return False
-        root = mod_name.split(".")[0]
-        return (
-            mod_name in blocked_from_targets
-            or root in blocked_roots
-            or any(mod_name.startswith(prefix) for prefix in BLOCKED_ATTR_PREFIXES)
-        )
+    def _resolve_builtins_subscript(sub_node):
+        if not isinstance(sub_node, ast.Subscript):
+            return None
+        if not (isinstance(sub_node.value, ast.Name) and sub_node.value.id == "__builtins__"):
+            return None
+        if isinstance(sub_node.slice, ast.Constant) and isinstance(sub_node.slice.value, str):
+            return sub_node.slice.value
+        return None
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
@@ -151,10 +139,41 @@ def _check_script_safety(code: str):
                         if isinstance(target, ast.Name):
                             dynamic_module_aliases[target.id] = mod_name
                     return False, f"Blocked importlib.import_module: {mod_name}"
+            getattr_target = _resolve_getattr_target(call)
+            if getattr_target and (
+                getattr_target.startswith(BLOCKED_ATTR_PREFIXES)
+                or _is_blocked_module(getattr_target)
+            ):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        callable_aliases[target.id] = getattr_target
+                return False, f"Blocked getattr call: {getattr_target}"
+            builtin_key = _resolve_builtins_subscript(call.func)
+            if builtin_key and builtin_key in BLOCKED_CALLS:
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        callable_aliases[target.id] = builtin_key
+                return False, f"Blocked __builtins__ call: {builtin_key}"
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
+            getattr_target = _resolve_getattr_target(node)
+            if getattr_target and (
+                getattr_target.startswith(BLOCKED_ATTR_PREFIXES)
+                or _is_blocked_module(getattr_target)
+            ):
+                return False, f"Blocked getattr call: {getattr_target}"
+
+            builtin_key = _resolve_builtins_subscript(node.func)
+            if builtin_key and builtin_key in BLOCKED_CALLS:
+                return False, f"Blocked __builtins__ call: {builtin_key}"
+
             if isinstance(node.func, ast.Name):
+                alias_target = callable_aliases.get(node.func.id)
+                if alias_target in BLOCKED_CALLS or (
+                    alias_target and alias_target.startswith(BLOCKED_ATTR_PREFIXES)
+                ):
+                    return False, f"Blocked aliased call: {alias_target}"
                 resolved_name = from_aliases.get(node.func.id, node.func.id)
                 if node.func.id in BLOCKED_CALLS or resolved_name in blocked_from_targets:
                     return False, f"Blocked call: {resolved_name}"
