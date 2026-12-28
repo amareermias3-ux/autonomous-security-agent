@@ -29,26 +29,46 @@ def _check_script_safety(code: str):
     except SyntaxError as exc:
         return False, f"AST parse error: {exc}"
 
+    module_aliases = {}
+    from_aliases = {}
+    blocked_from_targets = set(BLOCKED_ATTR_PREFIXES)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                module_aliases[bound] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                full_target = f"{node.module}.{alias.name}"
+                from_aliases[bound] = full_target
+
+    def _resolve_attr(attr_node):
+        parts = []
+        cur = attr_node
+        while isinstance(cur, ast.Attribute):
+            parts.append(cur.attr)
+            cur = cur.value
+        if isinstance(cur, ast.Name):
+            root = module_aliases.get(cur.id, cur.id)
+            parts.append(root)
+            return ".".join(reversed(parts))
+        return ".".join(reversed(parts))
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in BLOCKED_CALLS:
-                return False, f"Blocked call: {node.func.id}"
-            if isinstance(node.func, ast.Attribute):
-                parts = []
-                cur = node.func
-                while isinstance(cur, ast.Attribute):
-                    parts.append(cur.attr)
-                    cur = cur.value
-                if isinstance(cur, ast.Name):
-                    parts.append(cur.id)
-                full_name = ".".join(reversed(parts))
+            if isinstance(node.func, ast.Name):
+                resolved_name = from_aliases.get(node.func.id, node.func.id)
+                if node.func.id in BLOCKED_CALLS or resolved_name in blocked_from_targets:
+                    return False, f"Blocked call: {resolved_name}"
+                if resolved_name.startswith(BLOCKED_ATTR_PREFIXES):
+                    return False, f"Blocked call: {resolved_name}"
+            elif isinstance(node.func, ast.Attribute):
+                full_name = _resolve_attr(node.func)
                 if full_name.startswith(BLOCKED_ATTR_PREFIXES):
                     return False, f"Blocked attribute call: {full_name}"
     return True, "OK"
-
-
-from modules import rag_memory
-
 
 def generate_and_run_custom_test(target_ip, service_name, port, config_path="config/settings.yaml"):
     """Asks the LLM to generate a non-destructive Python check, validates syntax, and runs it."""
