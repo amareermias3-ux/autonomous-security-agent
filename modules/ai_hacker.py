@@ -1,4 +1,8 @@
 import os
+from modules.security_guards import append_audit_log
+
+def _sandbox_exec_enabled() -> bool:
+    return os.environ.get('ASA_ALLOW_SANDBOX_EXEC', '').strip().lower() in ('1', 'true', 'yes')
 import py_compile
 import subprocess
 from core import llm
@@ -346,6 +350,16 @@ Context:
             "output": f"Static safety check blocked execution ({reason}).",
         }
 
+    if not _sandbox_exec_enabled():
+        append_audit_log('ai_hacker', 'script_exec', f'{target_ip}:{port}', False, 'Sandbox execution disabled (dry-run)')
+        return {
+            'port': port,
+            'service': service_name,
+            'script_path': script_path,
+            'safety_status': 'DRY_RUN',
+            'output': 'Dry-run only: set ASA_ALLOW_SANDBOX_EXEC=1 to execute generated check script.',
+        }
+    append_audit_log('ai_hacker', 'script_exec', f'{target_ip}:{port}', True, 'Sandbox execution enabled')
     try:
         result = subprocess.run(
             ["python3", script_path],
