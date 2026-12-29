@@ -4,10 +4,14 @@
 ASA is an open-source, self-hosted security assessment and hardening platform for organizations to audit their own IPs, domains, CIDRs (up to /24 in the UI guardrail), websites, and digital assets so security teams can identify exposure and remediate weaknesses before adversaries exploit them.
 
 ## 2. Start the Dashboard
+The dashboard binds to loopback by default. For remote access, put it behind a TLS-terminating reverse proxy; do not expose Streamlit's HTTP port directly.
+
+Set `ASA_MSF_RPC_PASSWORD` before running the container/start script. To create an administrator, also set `ASA_ADMIN_USERNAME` and `ASA_ADMIN_PASSWORD` (at least 12 characters). No default administrator is created.
+
 Run:
   cd ~/autonomous-security-agent
   source venv/bin/activate
-  streamlit run streamlit_app.py
+  streamlit run streamlit_app.py --server.address "${ASA_STREAMLIT_ADDRESS:-127.0.0.1}" --server.port 8501
 Then open [http://127.0.0.1:8501](http://127.0.0.1:8501) in your browser.
 
 ## 3. Run a Scan
@@ -24,19 +28,14 @@ Then open [http://127.0.0.1:8501](http://127.0.0.1:8501) in your browser.
 
 ## 5. Safe Self-Healing Execution
 1. Generate a reviewable fix command under Remediation -> Self-Healing Execution (Safe Mode).
-2. Verify command-safety checks pass.
+2. Only the narrow `systemctl stop/disable` and `ufw allow/deny` command allowlist can execute.
 3. Keep Dry-run check first enabled to preview before touching a host.
-4. Confirm target authorization and SSH credentials only when ready to apply changes.
+4. SSH targets must resolve within the authorized scope and have a matching key in the system `known_hosts`; unknown host keys are rejected.
 
 ## 6. Reports & CI
-- Reports are written to output/ (JSON, HTML, PDF) and listed under Previous Reports.
+- Reports are written to output/ (JSON, HTML, PDF); Previous Reports shows only reports owned by the signed-in user. Legacy reports without owner metadata are hidden.
 - GitHub Actions CI (.github/workflows/ci.yml) checks Python syntax and sample YAML config on pushes and PRs.
 
-## AST Guardrail & Indirection Coverage
+## Generated Code Safety
 
-`_check_script_safety` in `modules/ai_hacker.py` enforces static AST checks before custom scripts execute:
-
-- **Direct & dunder calls:** Blocks restricted calls (`eval`, `exec`, `__import__`, etc.) and unsafe attribute chains (`os.system`, `subprocess.run`, etc.).
-- **Import & symbol aliases:** Tracks `import ... as ...` module aliases and `from ... import ...` bindings (including `from os import system` and `from subprocess import run as r`).
-- **Module indirection:** Resolves `sys.modules["<mod>"]` subscripts, `importlib.import_module` calls on restricted modules (including aliased `importlib` imports), and `__loader__` module-loading calls.
-- **Dynamic attribute & scope lookups:** Resolves `getattr(mod, "attr")`, `vars(mod)["attr"]`, `__builtins__["..."]`, `globals()["__builtins__"]["..."]`, and `locals()["__builtins__"]["..."]`, plus assigned aliases.
+Model-generated Python is not executed. The service-check tab uses a fixed TCP connection/banner check and does not claim that an open connection alone proves a vulnerability.

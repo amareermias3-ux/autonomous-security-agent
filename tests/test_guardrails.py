@@ -1,12 +1,17 @@
 import ipaddress
 import json
+import socket
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from modules import threat_intel
-from modules.ai_hacker import _check_script_safety
+from core import reporter
+from modules import auto_fix, user_manager
+from modules.ai_hacker import generate_and_run_custom_test
+from modules.security_guards import resolve_authorized_target
 
 
 def _valid_target(target: str) -> bool:
@@ -39,16 +44,6 @@ def _collect_report_bundles(output_dir: Path):
 
 
 class GuardrailTests(unittest.TestCase):
-    def test_ast_blocks_dangerous_calls(self):
-        ok, _ = _check_script_safety('import os; os.system("id")')
-        self.assertFalse(ok)
-        ok2, _ = _check_script_safety('eval("1+1")')
-        self.assertFalse(ok2)
-
-    def test_ast_allows_safe_socket_check(self):
-        ok, reason = _check_script_safety("import socket\nprint('NO_ISSUE')")
-        self.assertTrue(ok, reason)
-
     def test_target_validation_guardrail(self):
         self.assertTrue(_valid_target("192.168.8.1"))
         self.assertTrue(_valid_target("192.168.8.0/24"))
@@ -145,88 +140,159 @@ class GuardrailTests(unittest.TestCase):
         self.assertEqual(store_mock.call_count, 2)
 
 
-    def test_ast_blocks_dunder_import_and_subprocess_run(self):
-        ok_import, reason_import = _check_script_safety('__import__("os").system("id")')
-        self.assertFalse(ok_import)
-        self.assertIn("__import__", reason_import)
+    def test_authorized_target_resolution_rejects_out_of_scope_dns(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = Path(tmpdir) / "settings.yaml"
+            config_path.write_text(
+                "target:\n  authorized_ips:\n    - 192.168.8.0/24\n",
+                encoding="utf-8",
+            )
+            addr = lambda ip: (socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0))
+            with patch("modules.security_guards.socket.getaddrinfo", return_value=[addr("192.168.8.12")]):
+                resolved, error = resolve_authorized_target("scan.example", str(config_path))
+            self.assertIsNone(error)
+            self.assertEqual(resolved, "192.168.8.12")
 
-        ok_sub, reason_sub = _check_script_safety('import subprocess\nsubprocess.run(["id"])')
-        self.assertFalse(ok_sub)
-        self.assertIn("subprocess.run", reason_sub)
+            with patch(
+                "modules.security_guards.socket.getaddrinfo",
+                return_value=[addr("192.168.8.12"), addr("203.0.113.8")],
+            ):
+                resolved, error = resolve_authorized_target("scan.example", str(config_path))
+            self.assertIsNone(resolved)
+            self.assertIn("outside", error)
 
-    def test_ast_rejects_syntax_error_script(self):
-        ok, reason = _check_script_safety("def broken(:\n    pass")
-        self.assertFalse(ok)
-        self.assertIn("AST parse error", reason)
+            resolved, error = resolve_authorized_target("192.168.9.4", str(config_path))
+            self.assertIsNone(resolved)
+            self.assertIn("outside", error)
 
+    def test_report_listing_only_returns_owned_reports(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            report_a = Path(reporter.generate({}, "192.168.8.1", tmpdir, owner="alice"))
+            report_b = Path(reporter.generate({}, "192.168.8.2", tmpdir, owner="bob"))
+            legacy = Path(tmpdir) / "report_legacy.json"
+            legacy.write_text('{"target":"old"}', encoding="utf-8")
 
-    def test_ast_module_alias_and_import_edge_cases(self):
-        ok_alias_os, _ = _check_script_safety('import os as o\no.system("id")')
-        self.assertFalse(ok_alias_os)
+            reports = reporter.list_owned_reports(tmpdir, "alice")
+            admin_reports = reporter.list_owned_reports(
+                tmpdir, "admin", is_admin=True
+            )
 
-        ok_alias_sub, _ = _check_script_safety('import subprocess as sp\nsp.run(["id"])')
-        self.assertFalse(ok_alias_sub)
+        self.assertEqual(reports, [str(report_a)])
+        self.assertEqual(set(admin_reports), {str(report_a), str(report_b)})
 
-        ok_from_sys, _ = _check_script_safety('import sys\nsys.modules["os"].system("id")')
-        self.assertFalse(ok_from_sys)
+    def test_ssh_remediation_command_allowlist(self):
+        self.assertTrue(auto_fix.is_command_safe("systemctl stop sshd")[0])
+        self.assertTrue(auto_fix.is_command_safe("ufw deny 22/tcp")[0])
+        self.assertFalse(auto_fix.is_command_safe("systemctl stop sshd; id")[0])
+        self.assertFalse(auto_fix.is_command_safe("bash -c 'id'")[0])
+        self.assertFalse(auto_fix.is_command_safe("ufw allow 70000")[0])
+        self.assertFalse(auto_fix.is_command_safe("echo test")[0])
 
-        ok_from_system, reason_from_system = _check_script_safety('from os import system\nsystem("id")')
-        self.assertFalse(ok_from_system)
-        self.assertIn("os.system", reason_from_system)
+    def test_ssh_requires_authorized_target_and_pinned_known_host(self):
+        class FakeChannel:
+            def recv_exit_status(self):
+                return 0
 
-        ok_from_sub_alias, reason_from_sub_alias = _check_script_safety(
-            'from subprocess import run as r\nr(["id"])'
+        stdout = unittest.mock.Mock()
+        stdout.read.return_value = b"done"
+        stdout.channel = FakeChannel()
+        stderr = unittest.mock.Mock()
+        stderr.read.return_value = b""
+        stdin = unittest.mock.Mock()
+        connection = unittest.mock.Mock()
+        ssh_client = unittest.mock.Mock()
+        ssh_client.exec_command.return_value = (stdin, stdout, stderr)
+        with (
+            patch("modules.auto_fix.resolve_authorized_target", return_value=("192.168.8.12", None)),
+            patch("modules.auto_fix.socket.create_connection", return_value=connection),
+            patch("modules.auto_fix.paramiko.SSHClient", return_value=ssh_client),
+            patch("modules.auto_fix.append_audit_log"),
+        ):
+            result = auto_fix.execute_ssh_command(
+                "scan.example",
+                "operator",
+                "x'; id; echo '",
+                "sudo systemctl stop sshd",
+            )
+
+        self.assertEqual(result, (True, "done", ""))
+        ssh_client.exec_command.assert_called_once_with(
+            "sudo -S -p '' systemctl stop sshd"
         )
-        self.assertFalse(ok_from_sub_alias)
-        self.assertIn("subprocess.run", reason_from_sub_alias)
-
-        ok_importlib, reason_importlib = _check_script_safety(
-            'import importlib\nmod = importlib.import_module("os")\nmod.system("id")'
+        stdin.write.assert_called_once_with("x'; id; echo '\n")
+        ssh_client.load_system_host_keys.assert_called_once_with()
+        self.assertEqual(ssh_client.connect.call_args.kwargs["hostname"], "scan.example")
+        self.assertIs(ssh_client.connect.call_args.kwargs["sock"], connection)
+        self.assertIsInstance(
+            ssh_client.set_missing_host_key_policy.call_args.args[0],
+            auto_fix.paramiko.RejectPolicy,
         )
-        self.assertFalse(ok_importlib)
-        self.assertIn("os", reason_importlib)
 
-        ok_importlib_alias, reason_importlib_alias = _check_script_safety(
-            'import importlib as il\nil.import_module("subprocess")'
-        )
-        self.assertFalse(ok_importlib_alias)
-        self.assertIn("subprocess", reason_importlib_alias)
+    def test_custom_check_uses_fixed_socket_probe_without_model_code(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            config_path = Path(tmpdir) / "settings.yaml"
+            config_path.write_text(
+                "target:\n  authorized_ips:\n    - 192.168.8.0/24\n",
+                encoding="utf-8",
+            )
+            connection = unittest.mock.MagicMock()
+            connection.recv.return_value = b"SSH-2.0-test"
+            connection.__enter__.return_value = connection
+            with (
+                patch("modules.ai_hacker.socket.create_connection", return_value=connection) as connect,
+                patch("modules.ai_hacker.append_audit_log"),
+            ):
+                result = generate_and_run_custom_test(
+                    "192.168.8.12", "ssh", 22, str(config_path)
+                )
 
-        ok_getattr, reason_getattr = _check_script_safety(
-            'import os\ngetattr(os, "system")("id")'
-        )
-        self.assertFalse(ok_getattr)
-        self.assertIn("os.system", reason_getattr)
+        self.assertEqual(result["safety_status"], "NOT_EXECUTED")
+        self.assertIn("SSH-2.0-test", result["output"])
+        connect.assert_called_once_with(("192.168.8.12", 22), timeout=3)
 
-        ok_builtins, reason_builtins = _check_script_safety(
-            '__builtins__["eval"]("1+1")'
-        )
-        self.assertFalse(ok_builtins)
-        self.assertIn("eval", reason_builtins)
+    def test_custom_check_blocks_unauthorized_target_before_connecting(self):
+        with (
+            patch(
+                "modules.ai_hacker.resolve_authorized_target",
+                return_value=(None, "outside authorized scope"),
+            ),
+            patch("modules.ai_hacker.socket.create_connection") as connect,
+            patch("modules.ai_hacker.append_audit_log"),
+        ):
+            result = generate_and_run_custom_test("203.0.113.8", "ssh", 22)
 
-        ok_vars, reason_vars = _check_script_safety(
-            'import os\nvars(os)["system"]("id")'
-        )
-        self.assertFalse(ok_vars)
-        self.assertIn("os.system", reason_vars)
+        self.assertEqual(result["safety_status"], "BLOCKED")
+        connect.assert_not_called()
 
-        ok_globals, reason_globals = _check_script_safety(
-            'globals()["__builtins__"]["exec"]("1+1")'
-        )
-        self.assertFalse(ok_globals)
-        self.assertIn("exec", reason_globals)
-
-        ok_locals, reason_locals = _check_script_safety(
-            'locals()["__builtins__"]["eval"]("1+1")'
-        )
-        self.assertFalse(ok_locals)
-        self.assertIn("eval", reason_locals)
-
-        ok_loader, reason_loader = _check_script_safety(
-            '__loader__.load_module("os")'
-        )
-        self.assertFalse(ok_loader)
-        self.assertIn("os", reason_loader)
+    def test_admin_is_only_provisioned_from_environment(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = Path(tmpdir) / "users.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute(
+                """CREATE TABLE users (
+                   username TEXT PRIMARY KEY, password_hash TEXT, tier TEXT,
+                   scans_used INTEGER, role TEXT DEFAULT 'user',
+                   wallet_balance REAL DEFAULT 0.0)"""
+            )
+            conn.execute(
+                "INSERT INTO users (username, password_hash, tier, scans_used, role) "
+                "VALUES ('erscomas', 'legacy-hash', 'Pro', 0, 'admin')"
+            )
+            conn.commit()
+            conn.close()
+            with (
+                patch.object(user_manager, "DB_FILE", str(db_path)),
+                patch.dict(
+                    "os.environ",
+                    {
+                        "ASA_ADMIN_USERNAME": "secure-admin",
+                        "ASA_ADMIN_PASSWORD": "a-long-unique-password",
+                    },
+                ),
+            ):
+                user_manager.init_db()
+                self.assertTrue(user_manager.authenticate_user("secure-admin", "a-long-unique-password"))
+                self.assertIsNone(user_manager.get_user_info("erscomas"))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-from modules.security_guards import append_audit_log, is_authorized_target
+from modules.security_guards import append_audit_log, resolve_authorized_target
 import concurrent.futures
 from datetime import datetime
 import ipaddress
@@ -20,8 +20,6 @@ from modules import (
     web_scanner,
     ai_hacker,
 )
-
-
 def _setup_logger():
     os.makedirs("logs", exist_ok=True)
     log_file = "logs/agent_" + datetime.now().strftime("%Y%m%d") + ".log"
@@ -56,28 +54,11 @@ class AutonomousAgent:
             return False
 
     def _is_authorized(self, target_ip):
-        try:
-            target = ipaddress.ip_address(target_ip)
-            for net in self.authorized:
-                try:
-                    if target in ipaddress.ip_network(net):
-                        return True
-                except ValueError:
-                    self.log.warning("Invalid network format in config: " + str(net))
+        _, error = resolve_authorized_target(target_ip, self.config_path)
+        if error:
+            self.log.warning("Unauthorized or invalid target %s: %s", target_ip, error)
             return False
-        except ValueError:
-            try:
-                target_net = ipaddress.ip_network(target_ip, strict=False)
-            except ValueError:
-                self.log.error("Invalid target: " + target_ip)
-                return False
-            for net in self.authorized:
-                try:
-                    if target_net.subnet_of(ipaddress.ip_network(net)):
-                        return True
-                except ValueError:
-                    self.log.warning("Invalid network format in config: " + str(net))
-            return False
+        return True
 
     def think(self, user_query):
         prompt = (
@@ -114,9 +95,17 @@ class AutonomousAgent:
         """Runs the scan logic for a single IP/Domain (Used for multi-threading)"""
         self.log.info(f"Starting parallel scan for: {target_ip}")
 
-        if not self._is_authorized(target_ip):
-            append_audit_log("agent", "scan", target_ip, False, "Not authorized")
-            return {"target": target_ip, "error": "Not authorized"}
+        requested_target = target_ip
+        target_ip, authorization_error = resolve_authorized_target(target_ip, self.config_path)
+        if authorization_error:
+            append_audit_log(
+                "agent", "scan", requested_target, False, authorization_error
+            )
+            self.log.warning(
+                "Scan blocked for %s: %s", requested_target, authorization_error
+            )
+            return {"target": requested_target, "error": authorization_error}
+        append_audit_log("agent", "scan", target_ip, True, "Authorized target")
 
         res = {}
         print(f"[*] Scanning {target_ip}...")
@@ -261,14 +250,16 @@ class AutonomousAgent:
 
         return all_results
 
-    def report(self, results, target):
+    def report(self, results, target, owner=None):
         # 1. Generate JSON & HTML
-        path_json = reporter.generate(results, target)
+        path_json = reporter.generate(results, target, owner=owner)
 
         # 2. Generate PDF
         from modules import pdf_reporter
         try:
-            path_pdf = pdf_reporter.generate_pdf(results, target)
+            path_pdf = pdf_reporter.generate_pdf(
+                results, target, report_path=path_json
+            )
         except Exception as e:
             print(f"[!] Failed to generate PDF: {e}")
 
