@@ -71,3 +71,22 @@ def is_authorized_target(target, config_path="config/settings.yaml"):
             return False, f"Target {ip_obj} outside authorized_ips"
 
     return True, "Authorized"
+
+
+def append_audit_log(actor, action, target, allowed, reason="", log_path="logs/security_audit.jsonl"):
+    import json
+    from datetime import datetime, timezone
+
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "actor": str(actor),
+        "action": str(action),
+        "target": str(target),
+        "allowed": bool(allowed),
+        "reason": str(reason),
+    }
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record

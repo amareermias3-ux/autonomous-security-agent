@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from modules.security_guards import is_authorized_target, load_hardened_config
+from modules.security_guards import append_audit_log, is_authorized_target, load_hardened_config
 
 
 class SecurityGuardsTests(unittest.TestCase):
@@ -47,6 +47,16 @@ class SecurityGuardsTests(unittest.TestCase):
             self.assertFalse(ok_out)
             self.assertIn("outside authorized_ips", reason_out)
             self.assertFalse(ok_empty)
+
+
+
+    def test_append_audit_log_writes_jsonl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = Path(tmp) / "audit.jsonl"
+            rec = append_audit_log("ermias", "remediation", "192.168.8.15", True, "Authorized", str(log_file))
+            self.assertTrue(log_file.exists())
+            self.assertEqual(rec["actor"], "ermias")
+            self.assertTrue(rec["allowed"])
 
 
 if __name__ == "__main__":
