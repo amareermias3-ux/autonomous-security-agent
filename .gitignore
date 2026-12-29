@@ -25,3 +25,4 @@ project_clean.tar.gz
 Thumbs.db
 .vscode/
 .idea/
+logs/*.jsonl
