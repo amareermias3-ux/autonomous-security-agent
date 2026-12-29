@@ -11,3 +11,4 @@ pandas>=2.0.0
 bcrypt>=4.0.1
 paramiko>=3.0.0
 chromadb>=0.4.0
+setuptools>=84.1.0
