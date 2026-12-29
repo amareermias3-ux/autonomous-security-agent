@@ -1,7 +1,13 @@
 #!/bin/bash
 
+if [ -z "${MSF_RPC_PASS:-}" ] || [ "${MSF_RPC_PASS}" = "changeme" ]; then
+  echo "[!] Set a non-default MSF_RPC_PASS environment variable before starting." >&2
+  exit 1
+fi
+
+
 echo "🚀 Starting Metasploit RPC daemon..."
-msfrpcd -U msf -P changeme -S -a 127.0.0.1 -p 55553 &
+msfrpcd -U msf -P "${MSF_RPC_PASS}" -S -a 127.0.0.1 -p 55553 &
 
 # Metasploit እስኪነሳ ትንሽ ጠብቅ
 sleep 10

@@ -1,3 +1,4 @@
+from modules.security_guards import append_audit_log, is_authorized_target
 import concurrent.futures
 from datetime import datetime
 import ipaddress
@@ -114,6 +115,7 @@ class AutonomousAgent:
         self.log.info(f"Starting parallel scan for: {target_ip}")
 
         if not self._is_authorized(target_ip):
+            append_audit_log("agent", "scan", target_ip, False, "Not authorized")
             return {"target": target_ip, "error": "Not authorized"}
 
         res = {}
