@@ -1,7 +1,6 @@
 import streamlit as st
 import json
 import os
-import glob
 from datetime import datetime
 import yaml
 import time
@@ -160,7 +159,11 @@ if "scan_target" in st.session_state and "scan_result" not in st.session_state:
                 with st.spinner("Asking LLM for assessment..."):
                     st.session_state["scan_explain"] = agent.explain(results)
             
-            report_path = agent.report(results, st.session_state["scan_target"])
+            report_path = agent.report(
+                results,
+                st.session_state["scan_target"],
+                owner=st.session_state["username"],
+            )
             st.session_state["scan_report"] = report_path
             
             # Increment scan count
@@ -480,32 +483,85 @@ if "scan_result" in st.session_state:
             st.write("")
             if st.button("▶️ Start Monitor", type="primary", key="start_mon_btn"):
                 if "mon_thread" not in st.session_state or not st.session_state.mon_thread.is_alive():
-                    stop_event = threading.Event()
-                    st.session_state.stop_monitor_event = stop_event
+                    from modules import recon_nmap, monitor, alerts
+                    from modules.security_guards import (
+                        append_audit_log,
+                        resolve_authorized_target,
+                    )
 
-                    def mon_loop(target_ip, stop_event):
-                        from modules import recon_nmap, monitor, alerts
-                        while not stop_event.is_set():
-                            nmap_results = recon_nmap.run_scan(target_ip)
-                            old_state = monitor.get_previous_state(target_ip)
-                            alert_msg = monitor.compare_states(old_state, nmap_results, target_ip)
+                    resolved_target, target_error = resolve_authorized_target(mon_target)
+                    if target_error:
+                        append_audit_log(
+                            st.session_state["username"],
+                            "monitor_start",
+                            mon_target,
+                            False,
+                            target_error,
+                        )
+                        st.error(f"Monitor target is not authorized: {target_error}")
+                    else:
+                        monitor_actor = st.session_state["username"]
+                        append_audit_log(
+                            monitor_actor,
+                            "monitor_start",
+                            resolved_target,
+                            True,
+                            "Authorized target",
+                        )
+                        stop_event = threading.Event()
+                        st.session_state.stop_monitor_event = stop_event
 
-                            with open("logs/live_monitor.log", "a") as f:
-                                if alert_msg:
-                                    alerts.send_telegram_alert(alert_msg)
-                                    f.write(f"[{datetime.now().strftime('%H:%M:%S')}] ALERT: {alert_msg.replace(chr(10), ' ')}\n")
-                                    monitor.save_current_state(target_ip, nmap_results)
-                                else:
-                                    if not old_state:
-                                        f.write(f"[{datetime.now().strftime('%H:%M:%S')}] Baseline scan saved for {target_ip}.\n")
-                                        monitor.save_current_state(target_ip, nmap_results)
+                        def mon_loop(target_ip, stop_event):
+                            while not stop_event.is_set():
+                                authorized_target, error = resolve_authorized_target(target_ip)
+                                if error:
+                                    append_audit_log(
+                                        monitor_actor,
+                                        "monitor_scan",
+                                        target_ip,
+                                        False,
+                                        error,
+                                    )
+                                    with open("logs/live_monitor.log", "a") as log_file:
+                                        log_file.write(
+                                            f"[{datetime.now().strftime('%H:%M:%S')}] "
+                                            f"Monitor stopped: target is no longer authorized.\n"
+                                        )
+                                    break
+                                nmap_results = recon_nmap.run_scan(authorized_target)
+                                old_state = monitor.get_previous_state(authorized_target)
+                                alert_msg = monitor.compare_states(
+                                    old_state, nmap_results, authorized_target
+                                )
+
+                                with open("logs/live_monitor.log", "a") as log_file:
+                                    if alert_msg:
+                                        alerts.send_telegram_alert(alert_msg)
+                                        log_file.write(
+                                            f"[{datetime.now().strftime('%H:%M:%S')}] "
+                                            f"ALERT: {alert_msg.replace(chr(10), ' ')}\n"
+                                        )
+                                        monitor.save_current_state(authorized_target, nmap_results)
+                                    elif not old_state:
+                                        log_file.write(
+                                            f"[{datetime.now().strftime('%H:%M:%S')}] "
+                                            f"Baseline scan saved for {authorized_target}.\n"
+                                        )
+                                        monitor.save_current_state(authorized_target, nmap_results)
                                     else:
-                                        f.write(f"[{datetime.now().strftime('%H:%M:%S')}] Scan OK. No changes.\n")
-                            stop_event.wait(120)
+                                        log_file.write(
+                                            f"[{datetime.now().strftime('%H:%M:%S')}] "
+                                            "Scan OK. No changes.\n"
+                                        )
+                                stop_event.wait(120)
 
-                    st.session_state.mon_thread = threading.Thread(target=mon_loop, args=(mon_target, stop_event), daemon=True)
-                    st.session_state.mon_thread.start()
-                    st.success("Monitoring started in background. Wait 2 minutes for the first scan.")
+                        st.session_state.mon_thread = threading.Thread(
+                            target=mon_loop,
+                            args=(resolved_target, stop_event),
+                            daemon=True,
+                        )
+                        st.session_state.mon_thread.start()
+                        st.success("Monitoring started. The target is re-authorized before each scan.")
                 else:
                     st.warning("Monitor is already running.")
 
@@ -592,21 +648,14 @@ if "scan_result" in st.session_state:
 # ─── Previous Reports ───
 st.divider()
 st.subheader("📁 Previous Reports")
-current_user = st.session_state.get("username") or st.session_state.get("user")
-current_role = st.session_state.get("role", "user")
-all_reports = sorted(glob.glob("output/report_*.json"), reverse=True)
-reports = []
-for rp in all_reports:
-    try:
-        with open(rp, encoding="utf-8") as rf:
-            meta = json.load(rf)
-    except Exception:
-        continue
-    owner = meta.get("owner")
-    if current_role == "admin" or (current_user and owner == current_user):
-        reports.append(rp)
-    if len(reports) >= 10:
-        break
+current_user = st.session_state.get("username")
+current_user_info = user_manager.get_user_info(current_user) if current_user else None
+current_role = current_user_info.get("role") if current_user_info else None
+from core import reporter
+
+reports = reporter.list_owned_reports(
+    "output", current_user, is_admin=current_role == "admin"
+)
 
 if not reports:
     st.info("No previous reports found.")

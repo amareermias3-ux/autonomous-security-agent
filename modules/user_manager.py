@@ -11,20 +11,50 @@ def init_db():
     # Role: 'admin' or 'user', Wallet: የገንዘብ መጠን
     c.execute('''CREATE TABLE IF NOT EXISTS users
                  (username TEXT PRIMARY KEY, password_hash TEXT, tier TEXT, scans_used INTEGER, role TEXT DEFAULT 'user', wallet_balance REAL DEFAULT 0.0)''')
-    conn.commit()
-    
-    # --- Admin መፍጠር ---
-    # እርስዎ ሁልጊዜ Admin እንዲሆኑ
-    admin_user = "erscomas"
-    hashed = bcrypt.hashpw(b"891118", bcrypt.gensalt()).decode('utf-8')
+    admin_user = os.environ.get("ASA_ADMIN_USERNAME", "").strip()
+    admin_password = os.environ.get("ASA_ADMIN_PASSWORD", "")
     try:
-        c.execute("INSERT INTO users (username, password_hash, tier, scans_used, role) VALUES (?, ?, ?, ?, ?)", 
-                  (admin_user, hashed, "Pro", 0, "admin"))
+        if bool(admin_user) != bool(admin_password):
+            raise RuntimeError(
+                "Set both ASA_ADMIN_USERNAME and ASA_ADMIN_PASSWORD to provision an admin."
+            )
+        if admin_password and len(admin_password) < 12:
+            raise RuntimeError("ASA_ADMIN_PASSWORD must contain at least 12 characters.")
+        if admin_password.startswith("change_this"):
+            raise RuntimeError("Replace the ASA_ADMIN_PASSWORD example placeholder.")
+        if len(admin_password.encode("utf-8")) > 72:
+            raise RuntimeError("ASA_ADMIN_PASSWORD must be at most 72 bytes.")
+
+        if admin_user:
+            existing = c.execute(
+                "SELECT password_hash, role FROM users WHERE username=?",
+                (admin_user,),
+            ).fetchone()
+            password_matches = False
+            if existing and existing[1] == "admin":
+                try:
+                    password_matches = bcrypt.checkpw(
+                        admin_password.encode("utf-8"), existing[0].encode("utf-8")
+                    )
+                except (ValueError, TypeError):
+                    password_matches = False
+            if not password_matches:
+                hashed = bcrypt.hashpw(
+                    admin_password.encode("utf-8"), bcrypt.gensalt()
+                ).decode("utf-8")
+                c.execute(
+                    """INSERT INTO users
+                       (username, password_hash, tier, scans_used, role)
+                       VALUES (?, ?, 'Pro', 0, 'admin')
+                       ON CONFLICT(username) DO UPDATE SET
+                       password_hash=excluded.password_hash, tier='Pro', role='admin'""",
+                    (admin_user, hashed),
+                )
+        if admin_user != "erscomas":
+            c.execute("DELETE FROM users WHERE username='erscomas' AND role='admin'")
         conn.commit()
-    except sqlite3.IntegrityError:
-        pass # አስቀድሞ ካለ ዝለል
-    
-    conn.close()
+    finally:
+        conn.close()
 
 def register_user(username, password):
     init_db()

@@ -4,10 +4,15 @@ import time
 import sys
 from core.agent import AutonomousAgent
 from modules import monitor, alerts
+from modules.security_guards import resolve_authorized_target
 import yaml
 
 def run_monitor(agent, target):
-    with open("config/settings.yaml") as f:
+    target, scope_error = resolve_authorized_target(target, agent.config_path)
+    if scope_error:
+        print(f"[!] Monitor target blocked: {scope_error}")
+        return
+    with open(agent.config_path) as f:
         cfg = yaml.safe_load(f)
     interval = cfg.get("monitor", {}).get("interval_minutes", 60) * 60
     

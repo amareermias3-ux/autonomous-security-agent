@@ -1,6 +1,7 @@
 import json
 import os
 import html
+import secrets
 from datetime import datetime
 
 
@@ -9,7 +10,9 @@ def generate(results, target, output_dir="output", owner=None):
     os.makedirs(output_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     safe_target = target.replace(".", "_").replace("/", "_").replace(":", "_")
-    base = output_dir + "/report_" + safe_target + "_" + ts
+    base = os.path.join(
+        output_dir, "report_" + safe_target + "_" + ts + "_" + secrets.token_hex(8)
+    )
 
     report = {
         "target": target,
@@ -28,6 +31,32 @@ def generate(results, target, output_dir="output", owner=None):
         f.write(_to_html(report))
 
     return json_path
+
+
+def list_owned_reports(output_dir, owner, limit=10, is_admin=False):
+    """Return report files owned by the requested user; legacy ownerless files are excluded."""
+    if limit <= 0 or not os.path.isdir(output_dir):
+        return []
+    owned_reports = []
+    for path in sorted(
+        (
+            os.path.join(output_dir, name)
+            for name in os.listdir(output_dir)
+            if name.startswith("report_") and name.endswith(".json")
+        ),
+        reverse=True,
+    ):
+        try:
+            with open(path, encoding="utf-8") as report_file:
+                report = json.load(report_file)
+            modified_at = os.stat(path).st_mtime_ns
+        except (OSError, json.JSONDecodeError):
+            continue
+        report_owner = report.get("owner") if isinstance(report, dict) else None
+        if report_owner and (is_admin or report_owner == owner):
+            owned_reports.append((modified_at, path))
+    owned_reports.sort(reverse=True)
+    return [path for _, path in owned_reports[:limit]]
 
 
 def _summarize(results):

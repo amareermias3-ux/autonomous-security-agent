@@ -1,68 +1,112 @@
-import paramiko
-import yaml
-import time
-import os
-from core import llm
-from modules.security_guards import append_audit_log, is_authorized_target
+import re
+import shlex
+import socket
 
-# አደገኛ ትዕዛዞች ዝርዝር
-FORBIDDEN_COMMANDS = [
-    "iptables -j drop", "rm -rf /", "shutdown", "reboot", "mkfs", 
-    "ssh-keygen", "~/.ssh/", "authorized_keys"
-]
+import paramiko
+from core import llm
+from modules.security_guards import (
+    append_audit_log,
+    resolve_authorized_target,
+)
+
+
+_SERVICE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}\Z")
+_PORT_SPEC = re.compile(r"([0-9]{1,5})(?:/(tcp|udp))?\Z")
+
 
 def is_command_safe(command):
-    """Checks if the AI generated command is safe to run."""
-    cmd_lower = command.lower()
-    for forbidden in FORBIDDEN_COMMANDS:
-        if forbidden in cmd_lower:
-            return False, f"Blocked dangerous command pattern: {forbidden}"
-    return True, "Safe"
+    """Allow only narrowly structured remediation commands."""
+    if not isinstance(command, str) or len(command) > 256:
+        return False, "Command must be a short string."
+    try:
+        parts = shlex.split(command, posix=True)
+    except ValueError:
+        return False, "Command has invalid quoting."
+
+    if parts and parts[0] == "sudo":
+        parts = parts[1:]
+    if len(parts) == 3 and parts[0] == "systemctl":
+        if parts[1] in {"stop", "disable"} and _SERVICE_NAME.fullmatch(parts[2]):
+            return True, "Safe"
+    if len(parts) == 3 and parts[:2] == ["ufw", "deny"]:
+        match = _PORT_SPEC.fullmatch(parts[2])
+        if match and 1 <= int(match.group(1)) <= 65535:
+            return True, "Safe"
+    return False, "Command is not in the remediation allowlist."
+
 
 def execute_ssh_command(host, username, password, command):
-    """Executes a bash command on a remote server via SSH."""
+    """Execute an allowlisted remediation on a scope-authorized SSH host."""
+    safe, reason = is_command_safe(command)
+    if not safe:
+        append_audit_log("auto_fix", "ssh_exec", host, False, reason)
+        return False, "", reason
+
+    resolved_host, error = resolve_authorized_target(host)
+    if error:
+        append_audit_log("auto_fix", "ssh_exec", host, False, error)
+        return False, "", f"Blocked SSH target: {error}"
+
+    parts = shlex.split(command, posix=True)
+    needs_sudo = parts[0] == "sudo"
+    if needs_sudo:
+        parts = parts[1:]
+
+    sock = None
+    ssh = paramiko.SSHClient()
     try:
-        ssh = paramiko.SSHClient()
-        allowed, reason = is_authorized_target(host)
-        if not allowed:
-            append_audit_log('auto_fix', 'ssh_exec', host, False, reason)
-            return False, '', f'Blocked SSH target: {reason}'
+        sock = socket.create_connection((resolved_host, 22), timeout=10)
         ssh.load_system_host_keys()
-        strict = os.environ.get('ASA_SSH_STRICT_HOST_KEYS', 'true').lower() != 'false'
-        ssh.set_missing_host_key_policy(paramiko.RejectPolicy() if strict else paramiko.WarningPolicy())
-        ssh.connect(host, username=username, password=password, timeout=10)
-        
-        # sudo ፓስወርድ ችግር መፍታት
-        if "sudo " in command:
-            command = command.replace("sudo ", f"echo '{password}' | sudo -S ")
-            
-        stdin, stdout, stderr = ssh.exec_command(command)
-        output = stdout.read().decode('utf-8')
-        error = stderr.read().decode('utf-8')
+        ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
+        ssh.connect(
+            hostname=host,
+            sock=sock,
+            username=username,
+            password=password,
+            timeout=10,
+        )
+
+        remote_command = shlex.join(parts)
+        if needs_sudo:
+            remote_command = f"sudo -S -p '' {remote_command}"
+        stdin, stdout, stderr = ssh.exec_command(remote_command)
+        if needs_sudo:
+            stdin.write(password + "\n")
+            stdin.flush()
+        output = stdout.read().decode("utf-8", errors="replace")
+        error = stderr.read().decode("utf-8", errors="replace")
+        exit_code = stdout.channel.recv_exit_status()
+        success = exit_code == 0
+        append_audit_log(
+            "auto_fix",
+            "ssh_exec",
+            resolved_host,
+            success,
+            error or f"exit status {exit_code}",
+        )
+        return success, output, error if error else ("" if success else f"Command exited with {exit_code}")
+    except (OSError, paramiko.SSHException, socket.error) as exc:
+        append_audit_log("auto_fix", "ssh_exec", resolved_host, False, str(exc))
+        return False, "", str(exc)
+    finally:
         ssh.close()
-        
-        return True, output, error
-    except Exception as e:
-        return False, "", str(e)
+        if sock is not None:
+            sock.close()
+
 
 def generate_fix_command(target_ip, vulnerability_info):
-    """Asks AI to write a fix script (Does not execute yet)."""
+    """Ask the model for a remediation suggestion; execution remains allowlisted."""
     print(f"[*] AI is writing a fix for {target_ip}...")
-    
+
     prompt = f"""
-    You are an expert Linux System Administrator. 
+    You are an expert Linux System Administrator.
     Based on this vulnerability: {vulnerability_info}
-    Write a SINGLE safe Linux bash command to secure the server.
-    
-    CRITICAL RULES:
-    1. Do not include markdown, just the raw bash command.
-    2. Do NOT use 'sudo'.
-    3. NEVER modify client-side SSH keys.
-    4. NEVER use 'iptables -j DROP'.
-    5. Use correct UFW syntax (e.g., `ufw allow 22/tcp` or `ufw deny 23`).
-    6. Example: `systemctl stop telnet` or `apt-get update && apt-get upgrade -y`.
-    
+    Write one remediation command from this allowlist only:
+    - systemctl stop SERVICE
+    - systemctl disable SERVICE
+    - ufw deny PORT[/tcp|/udp]
+    Do not use sudo, shell operators, pipes, or additional commands.
     Output ONLY the command.
-    """    
+    """
     fix_command = llm.query(prompt).strip().replace("```bash", "").replace("```", "").strip()
     return fix_command

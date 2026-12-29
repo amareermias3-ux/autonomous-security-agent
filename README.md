@@ -14,13 +14,18 @@ This project is intended **strictly for authorized security testing, lab environ
 
 ## ✨ Key Features
 
-- **Authorized Scope Enforcement:** Validates target IPs/CIDRs against `config/settings.yaml` before scanning.
+- **Authorized Scope Enforcement:** Validates IPs, CIDRs, and resolved hostnames against `config/settings.yaml` for scans, monitors, service checks, and SSH remediation.
 - **Reconnaissance & Web Scanning:** Integrates `python-nmap` (including optional NSE scripts), `nuclei`, and `ffuf` directory fuzzing.
 - **Exploit Candidate & Active Check:** Correlates discovered services with Metasploit modules and runs safe `check()` verification via `pymetasploit3`.
 - **AI Analysis & RAG Memory:** Uses Ollama (`core/llm.py`) and ChromaDB (`modules/rag_memory.py`) to correlate scan findings and CVE threat intelligence.
 - **TLS / Post-Quantum Check:** Inspects TLS endpoints with OpenSSL (`modules/pqc_checker.py`) to highlight classical key exchange vs. PQC readiness.
 - **Reporting & Continuous Monitoring:** Exports JSON, HTML, and PDF reports (`output/`) and monitors targets with Telegram notifications.
 - **Interactive Dashboard:** Multi-tab Streamlit interface (`streamlit_app.py`) with user accounts, scan history, and live monitor controls.
+- **Read-only Checks & Protected Reports:** Uses fixed TCP/banner checks instead of executing model-generated code; dashboard reports are filtered by their recorded owner.
+
+The dashboard binds to `127.0.0.1` by default. For remote access, keep it behind a TLS-terminating reverse proxy. The optional `ASA_STREAMLIT_ADDRESS` override should only be used with network access restricted to that proxy.
+
+Set `ASA_MSF_RPC_PASSWORD` before starting `start.sh`. To provision an administrator, set both `ASA_ADMIN_USERNAME` and a unique `ASA_ADMIN_PASSWORD` of at least 12 characters. The legacy built-in administrator account is removed during database initialization.
 
 ## 📁 Project Structure
 

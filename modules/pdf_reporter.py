@@ -22,11 +22,14 @@ def clean_markdown_for_pdf(text):
     text = text.replace('```bash', '').replace('```', '')
     return text
 
-def generate_pdf(results, target, output_dir="output"):
+def generate_pdf(results, target, output_dir="output", report_path=None):
     os.makedirs(output_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     safe_target = target.replace(".", "_").replace("/", "_").replace(":", "_")
-    filename = f"{output_dir}/report_{safe_target}_{ts}.pdf"
+    if report_path:
+        filename = os.path.splitext(report_path)[0] + ".pdf"
+    else:
+        filename = f"{output_dir}/report_{safe_target}_{ts}.pdf"
 
     doc = SimpleDocTemplate(filename, pagesize=letter)
     styles = getSampleStyleSheet()
