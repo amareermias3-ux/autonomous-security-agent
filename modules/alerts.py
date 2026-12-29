@@ -1,11 +1,10 @@
 import requests
-import yaml
+from modules.security_guards import load_hardened_config
 
 def send_telegram_alert(message, config_path="config/settings.yaml"):
     """Sends a message to a Telegram chat using the Bot API."""
     try:
-        with open(config_path) as f:
-            cfg = yaml.safe_load(f)
+        cfg = load_hardened_config(config_path)
         
         token = cfg.get("monitor", {}).get("telegram", {}).get("bot_token")
         chat_id = cfg.get("monitor", {}).get("telegram", {}).get("chat_id")

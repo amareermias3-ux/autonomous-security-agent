@@ -1,4 +1,5 @@
 from core import llm
+from modules.security_guards import is_authorized_target
 
 def generate_remediation(nmap_results, msf_results, ai_analysis, config_path="config/settings.yaml"):
     """
@@ -9,7 +10,11 @@ def generate_remediation(nmap_results, msf_results, ai_analysis, config_path="co
 
     context = "=== SCAN RESULTS ===\n"
     for port in nmap_results["open_ports"]:
-        context += f"Host: {port['host']} | Port: {port['port']} | Service: {port['service']}\n"
+        host = port.get("host", "")
+        allowed, reason = is_authorized_target(host, config_path)
+        if not allowed:
+            return f"⚠️ Blocked remediation: {reason}"
+        context += f"Host: {host} | Port: {port['port']} | Service: {port['service']}\n"
 
     context += "\n=== AI THREAT ANALYSIS ===\n"
     context += ai_analysis + "\n"
