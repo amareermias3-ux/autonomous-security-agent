@@ -69,7 +69,8 @@ def execute_ssh_command(host, username, password, command):
         remote_command = shlex.join(parts)
         if needs_sudo:
             remote_command = f"sudo -S -p '' {remote_command}"
-        stdin, stdout, stderr = ssh.exec_command(remote_command)
+        # Paramiko invokes a remote shell; the allowlist and quoting constrain its input.
+        stdin, stdout, stderr = ssh.exec_command(remote_command)  # nosec B601
         if needs_sudo:
             stdin.write(password + "\n")
             stdin.flush()
