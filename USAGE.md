@@ -34,7 +34,8 @@ Then open [http://127.0.0.1:8501](http://127.0.0.1:8501) in your browser.
 
 ## 6. Reports & CI
 - Reports are written to output/ (JSON, HTML, PDF); Previous Reports shows only reports owned by the signed-in user. Legacy reports without owner metadata are hidden.
-- GitHub Actions CI (.github/workflows/ci.yml) checks Python syntax and sample YAML config on pushes and PRs.
+- GitHub Actions CI (.github/workflows/ci.yml) runs compilation, tests, Bandit, and pip-audit on pushes and PRs.
+- Temporary pip-audit exceptions are recorded in `security/pip-audit-allowlist.json`; they apply only to the listed package version and expire on the recorded date. Expired or malformed entries fail CI, and new unlisted advisories remain blocking.
 
 ## Generated Code Safety
 
