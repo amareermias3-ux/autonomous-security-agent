@@ -1,10 +1,9 @@
 import requests
-import yaml
+from modules.security_guards import load_hardened_config
 import time
 
 def scan_web(target_ip):
-    with open("config/settings.yaml") as f:
-        cfg = yaml.safe_load(f)
+    cfg = load_hardened_config('config/settings.yaml')
 
     api_key = cfg["burp"].get("api_key", "")
     if not api_key or api_key == "YOUR_BURP_API_KEY":
