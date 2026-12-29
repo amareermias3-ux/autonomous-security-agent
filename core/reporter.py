@@ -4,7 +4,7 @@ import html
 from datetime import datetime
 
 
-def generate(results, target, output_dir="output"):
+def generate(results, target, output_dir="output", owner=None):
     """Generate both JSON and HTML reports. Returns JSON path."""
     os.makedirs(output_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -13,6 +13,7 @@ def generate(results, target, output_dir="output"):
 
     report = {
         "target": target,
+        "owner": owner,
         "timestamp": ts,
         "summary": _summarize(results),
         "results": results,

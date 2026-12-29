@@ -1,7 +1,9 @@
 import paramiko
 import yaml
 import time
+import os
 from core import llm
+from modules.security_guards import append_audit_log, is_authorized_target
 
 # አደገኛ ትዕዛዞች ዝርዝር
 FORBIDDEN_COMMANDS = [
@@ -21,7 +23,13 @@ def execute_ssh_command(host, username, password, command):
     """Executes a bash command on a remote server via SSH."""
     try:
         ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        allowed, reason = is_authorized_target(host)
+        if not allowed:
+            append_audit_log('auto_fix', 'ssh_exec', host, False, reason)
+            return False, '', f'Blocked SSH target: {reason}'
+        ssh.load_system_host_keys()
+        strict = os.environ.get('ASA_SSH_STRICT_HOST_KEYS', 'true').lower() != 'false'
+        ssh.set_missing_host_key_policy(paramiko.RejectPolicy() if strict else paramiko.WarningPolicy())
         ssh.connect(host, username=username, password=password, timeout=10)
         
         # sudo ፓስወርድ ችግር መፍታት
