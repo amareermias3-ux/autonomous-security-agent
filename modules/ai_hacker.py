@@ -1,5 +1,6 @@
 import os
 from modules.security_guards import append_audit_log
+from modules.threat_intel import wrap_untrusted_intel
 
 def _sandbox_exec_enabled() -> bool:
     return os.environ.get('ASA_ALLOW_SANDBOX_EXEC', '').strip().lower() in ('1', 'true', 'yes')
@@ -284,7 +285,8 @@ def generate_and_run_custom_test(target_ip, service_name, port, config_path="con
     historical_context = rag_memory.query_relevant_threats(
         f"{service_name} port {port} exposure", n_results=2
     )
-    context_str = "\n".join(historical_context) if historical_context else "No prior context."
+    raw_ctx = "\n".join(historical_context) if historical_context else "No prior context."
+    context_str = wrap_untrusted_intel(raw_ctx)
 
     prompt = f"""You are a defensive security engineer.
 Write a short, safe, non-destructive Python 3 script to check banner/service response on {target_ip}:{port} ({service_name}).
