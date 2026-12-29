@@ -592,7 +592,21 @@ if "scan_result" in st.session_state:
 # ─── Previous Reports ───
 st.divider()
 st.subheader("📁 Previous Reports")
-reports = sorted(glob.glob("output/report_*.json"), reverse=True)[:10]
+current_user = st.session_state.get("username") or st.session_state.get("user")
+current_role = st.session_state.get("role", "user")
+all_reports = sorted(glob.glob("output/report_*.json"), reverse=True)
+reports = []
+for rp in all_reports:
+    try:
+        with open(rp, encoding="utf-8") as rf:
+            meta = json.load(rf)
+    except Exception:
+        continue
+    owner = meta.get("owner")
+    if current_role == "admin" or (current_user and owner == current_user):
+        reports.append(rp)
+    if len(reports) >= 10:
+        break
 
 if not reports:
     st.info("No previous reports found.")
