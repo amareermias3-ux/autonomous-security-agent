@@ -1,0 +1,84 @@
+{
+  "exceptions": [
+    {
+      "advisory_id": "PYSEC-2026-311",
+      "package": "chromadb",
+      "version": "1.5.9",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-3813",
+      "package": "chromadb",
+      "version": "1.5.9",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-3814",
+      "package": "chromadb",
+      "version": "1.5.9",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-3815",
+      "package": "chromadb",
+      "version": "1.5.9",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-4403",
+      "package": "orjson",
+      "version": "3.13.0",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-4404",
+      "package": "orjson",
+      "version": "3.13.0",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-4405",
+      "package": "orjson",
+      "version": "3.13.0",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-4406",
+      "package": "orjson",
+      "version": "3.13.0",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "CVE-2026-137940",
+      "package": "pillow",
+      "version": "13.0.0",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    },
+    {
+      "advisory_id": "PYSEC-2026-500",
+      "package": "pymetasploit3",
+      "version": "1.0.6",
+      "expires_on": "2027-03-29",
+      "issue": "https://github.com/amareermias3-ux/autonomous-security-agent/issues/3",
+      "rationale": "No fixed release was listed by the advisory at review time; track remediation and recheck upstream."
+    }
+  ]
+}
