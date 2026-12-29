@@ -1,10 +1,12 @@
+import os
 import socket
 import threading
 
 def _fake_ssh_server(port=2222):
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    server.bind(("0.0.0.0", port))
+    bind_host = os.environ.get("ASA_HONEYPOT_BIND", "127.0.0.1").strip() or "127.0.0.1"
+    server.bind((bind_host, port))
     server.listen(5)
     while True:
         conn, addr = server.accept()
